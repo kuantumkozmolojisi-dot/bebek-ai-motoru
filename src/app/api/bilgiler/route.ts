@@ -5,6 +5,8 @@ import { consumePublicLimit } from "@/lib/public-rate-limit";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type KnowledgeRow = { id: string; baslik: string; icerik: string; kaynak_url: string | null; konu: string | null; created_at: string; topic_id: string | null; topics: { category: string; topic: string } | null };
+
 function db() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
