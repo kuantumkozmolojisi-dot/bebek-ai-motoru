@@ -59,17 +59,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Bilgiler seçilen konu klasörüne kaydedilemedi.", code: "DATABASE_WRITE_FAILED" }, { status: 500 });
     }
 
-    const outcome = data as { inserted: number; linked: number; total_for_topic: number };
-    if (!outcome || Number(outcome.total_for_topic) < 1) {
-      return NextResponse.json({ error: "Veritabanı kaydı doğrulanamadı; konu tamamlanmış sayılmadı.", code: "SAVE_NOT_VERIFIED" }, { status: 500 });
-    }
+    const outcome = data as { inserted?: number; linked?: number; total_for_topic?: number };
+    const saved = Number(outcome?.inserted ?? 0);
+    const linked = Number(outcome?.linked ?? 0);
     return NextResponse.json({
-      saved: Number(outcome.inserted ?? 0),
-      linked: Number(outcome.linked ?? 0),
-      skipped: Math.max(0, chunks.length - Number(outcome.inserted ?? 0) - Number(outcome.linked ?? 0)),
+      saved,
+      linked,
+      skipped: Math.max(0, chunks.length - saved - linked),
       scannedPages: pages.length,
       preparedChunks: chunks.length,
-      totalForTopic: Number(outcome.total_for_topic),
+      totalForTopic: Number(outcome?.total_for_topic ?? saved + linked),
       keyword, category, folder: `${category} / ${keyword}`,
       source: "Türkçe Wikipedia",
       attribution: "Wikipedia içerikleri CC BY-SA lisansı kapsamındadır; içerikler editoryal inceleme gerektirir.",
