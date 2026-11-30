@@ -62,12 +62,14 @@ export default function Home() {
   useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
   async function loginResearch(){
     setResearchLoginBusy(true);setResearchError("");setResearchNotice("");
-    const supabase=createBrowserSupabaseClient();
-    const {error}=await supabase.auth.signInWithOAuth({
-      provider:"github",
-      options:{redirectTo:`${window.location.origin}/auth/callback?next=/`},
-    });
-    if(error){
+    try{
+      const supabase=createBrowserSupabaseClient();
+      const {error}=await supabase.auth.signInWithOAuth({
+        provider:"github",
+        options:{redirectTo:`${window.location.origin}/auth/callback?next=/`},
+      });
+      if(error) throw error;
+    }catch{
       setResearchError("GitHub girişi başlatılamadı. Supabase GitHub OAuth ayarlarını kontrol et.");
       setResearchLoginBusy(false);
     }
