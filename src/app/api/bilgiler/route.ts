@@ -1,0 +1,47 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function db() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("Supabase environment is missing.");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+export async function GET() {
+  try {
+    const supabase = db();
+    const [{ data, error }, { count, error: countError }] = await Promise.all([
+      supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,created_at").order("created_at", { ascending: false }).limit(40),
+      supabase.from("bilgiler").select("id", { count: "exact", head: true }),
+    ]);
+    if (error || countError) throw error ?? countError;
+    const items = (data ?? []).map((row) => ({
+      ...row,
+      ozet: row.icerik.length > 260 ? `${row.icerik.slice(0, 257).trimEnd()}…` : row.icerik,
+    }));
+    return NextResponse.json({ total: count ?? 0, items });
+  } catch (error) {
+    console.error("Knowledge listing failed:", error);
+    return NextResponse.json({ error: "Bilgi havuzu şu anda yüklenemedi." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { id, adminToken } = await request.json();
+    if (typeof id !== "string" || typeof adminToken !== "string") {
+      return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
+    }
+    const supabase = db();
+    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: adminToken });
+    if (error || !data) return NextResponse.json({ error: "Kayıt silinemedi. Yönetici anahtarını kontrol et." }, { status: 403 });
+    return NextResponse.json({ deleted: true });
+  } catch (error) {
+    console.error("Knowledge deletion failed:", error);
+    return NextResponse.json({ error: "Kayıt silinirken hata oluştu." }, { status: 500 });
+  }
+}
