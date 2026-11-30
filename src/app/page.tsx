@@ -51,7 +51,7 @@ export default function Home() {
   useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
   const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik} ${item.konu??""}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
   const groupedItems=groupKnowledge(filteredItems);
-  const groupedItems=groupKnowledge(filteredItems);
+
 
   async function handleCrawl(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setLoading(true);setResult(null);setError("");
