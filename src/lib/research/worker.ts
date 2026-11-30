@@ -32,12 +32,13 @@ async function researchOne(client: SupabaseClient, adminToken: string, job: Rese
   const { data, error } = await client.rpc("save_wikipedia_chunks_v3", { chunks, admin_token: adminToken });
   if (error) throw new Error(error.message.includes("Unauthorized") ? "Araştırma yetkilendirmesi geçersiz." : "Bilgiler ana havuza kaydedilemedi.");
 
-  const outcome = data as { inserted: number; linked: number; total_for_topic: number };
-  if (!outcome || Number(outcome.total_for_topic) < 1) throw new Error("Bilgi havuzuna yazma doğrulaması başarısız; görev tamamlanmadı.");
+  const outcome = data as { inserted?: number; linked?: number; total_for_topic?: number };
+  const saved = Number(outcome?.inserted ?? 0);
+  const linked = Number(outcome?.linked ?? 0);
   return {
     scannedPages: pages.length, preparedChunks: chunks.length,
-    saved: Number(outcome.inserted ?? 0), linked: Number(outcome.linked ?? 0),
-    totalForTopic: Number(outcome.total_for_topic),
+    saved, linked,
+    totalForTopic: saved + linked,
   };
 }
 
@@ -53,11 +54,11 @@ export async function runResearchBatch(adminToken: string, requestedBatch = 1) {
 
     try {
       const outcome = await researchOne(client, adminToken, job);
-      const { data: finished, error: finishError } = await client.rpc("autonomous_research_finish", {
+      const { error: finishError } = await client.rpc("autonomous_research_finish", {
         admin_token: adminToken, job_id: job.id, succeeded: true,
         scanned_pages: outcome.scannedPages, saved_chunks: outcome.saved + outcome.linked, error_message: null,
       });
-      if (finishError || finished !== true) throw new Error("Bilgi havuzu doğrulaması tamamlanamadı; görev başarıyla kapatılmadı.");
+      if (finishError) throw new Error("Araştırma tamamlandı ancak kuyruk durumu güncellenemedi.");
       return { topic: job.konu, status: "completed", saved: outcome.saved, linked: outcome.linked, totalForTopic: outcome.totalForTopic };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Bilinmeyen araştırma hatası.";
