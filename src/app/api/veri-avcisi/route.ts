@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireAdmin } from "@/lib/auth/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,8 @@ function splitIntoChunks(text: string): string[] {
 
 export async function POST(request: Request) {
   try {
+    const access = await requireAdmin();
+    if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
     const body = await request.json().catch(() => null);
     const keyword = body?.keyword;
 
@@ -58,11 +61,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const adminToken = process.env.DATA_HUNTER_ADMIN_TOKEN;
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-    if (!adminToken || !url || !key) {
+    if (!url || !key) {
       return NextResponse.json(
         { error: "Preview ortamının Supabase ayarları eksik.", code: "CONFIG_MISSING" },
         { status: 500 },
@@ -154,7 +156,7 @@ export async function POST(request: Request) {
 
     const { data, error } = await supabase.rpc("save_wikipedia_chunks_v2", {
       chunks,
-      admin_token: adminToken,
+      admin_token: access.adminToken,
     });
 
     if (error) {
