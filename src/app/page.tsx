@@ -87,13 +87,15 @@ export default function Home() {
       const response=await fetch("/api/otonom-arastirma",{cache:"no-store"});
       const data=await response.json();if(!response.ok) throw new Error(data.error??"Araştırma durumu alınamadı.");
       setResearchDashboard(data as ResearchDashboard);setResearchLoggedIn(true);
-    }catch(err){setResearchError(err instanceof Error?err.message:"Panel yenilenemedi.");}
+    }catch(err){if(err instanceof Error&&err.message==="Oturum açılmalı.") return;setResearchError(err instanceof Error?err.message:"Panel yenilenemedi.");}
     finally{setResearchBusy(false);}
   }
   async function logoutResearch(){
     await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
     setResearchLoggedIn(false);setResearchDashboard(null);setResearchNotice("Araştırma panelinden çıkış yapıldı.");
   }
+
+  useEffect(()=>{void refreshResearch();},[]);
 
   const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik} ${item.konu??""}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
   const groupedItems=groupKnowledge(filteredItems);
