@@ -92,7 +92,7 @@ export async function POST(request:Request){
     }
     if(action==="settings"){
       const {error}=await client.rpc("autonomous_research_set_settings",{
-        admin_token:token,enabled:Boolean(body?.enabled),batch_size:Math.max(1,Math.min(3,Number(body?.batchSize)||1))
+        admin_token:token,p_enabled:Boolean(body?.enabled),p_batch_size:Math.max(1,Math.min(3,Number(body?.batchSize)||1))
       });
       if(error) throw error;
       return NextResponse.json({dashboard:await dashboard(token)});
@@ -101,12 +101,12 @@ export async function POST(request:Request){
       const current=await dashboard(token);
       const wasEnabled=Boolean(current?.settings?.enabled);
       if(!wasEnabled){
-        const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,enabled:true,batch_size:1});
+        const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:true,p_batch_size:1});
         if(error) throw error;
       }
       let results;
       try{results=await runResearchBatch(token,1);}
-      finally{if(!wasEnabled) await client.rpc("autonomous_research_set_settings",{admin_token:token,enabled:false,batch_size:1});}
+      finally{if(!wasEnabled) await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:false,p_batch_size:1});}
       return NextResponse.json({results,dashboard:await dashboard(token)});
     }
     if(action==="logout"){
