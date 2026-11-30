@@ -78,3 +78,6 @@ begin
 end; $$;
 revoke all on function public.autonomous_research_finish(text,uuid,boolean,integer,integer,text) from public;
 grant execute on function public.autonomous_research_finish(text,uuid,boolean,integer,integer,text) to anon,authenticated;
+
+-- Enable the requested daily autonomous discovery and process five topics per run.
+update public.autonomous_research_settings set enabled=true,batch_size=5,updated_at=now() where id=1;
