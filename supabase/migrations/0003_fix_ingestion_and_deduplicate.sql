@@ -64,7 +64,7 @@ begin
   for item in select value from jsonb_array_elements(chunks) loop
     source_link := item ->> 'kaynak_url';
     heading := left(coalesce(item ->> 'baslik', ''), 300);
-    body := item ->> 'icerik;
+    body := item ->> 'icerik';
 
     if source_link is null or source_link not like 'https://tr.wikipedia.org/wiki/%' then
       raise exception 'Only Turkish Wikipedia source URLs are accepted';
