@@ -45,41 +45,65 @@ function topicTokens(value: string): string[] {
   });
 }
 
-function titleRelevance(topic: string, title: string): number {
+function countTopicMatches(topic: string, text: string): number {
   const wanted = topicTokens(topic);
-  const candidate = topicTokens(title);
-  if (!wanted.length || !candidate.length) return 0;
-  const matches = wanted.filter(word => candidate.some(other =>
-    word === other || (Math.min(word.length, other.length) >= 5 && (word.startsWith(other) || other.startsWith(word)))
-  ));
-  return matches.length / wanted.length;
+  const candidate = topicTokens(text);
+  return wanted.filter(word => candidate.some(other =>
+    word === other || (Math.min(word.length, other.length) >= 4 && (word.startsWith(other) || other.startsWith(word)))
+  )).length;
 }
 
-/** Fetches Wikipedia search and page extracts sequentially, with explicit API identification and 429 retry. */
-export async function findRelevantWikipediaPages(topic: string, maxPages = 3): Promise<WikiPage[]> {
-  const searchParams = new URLSearchParams({
-    action: "query", list: "search", format: "json", srsearch: topic,
-    srnamespace: "0", srlimit: "12",
-  });
-  const searchPayload = await fetchWikipediaJson<{ query?: { search?: Array<{ pageid: number; title: string }> } }>(
-    searchParams,
-    "konu araması",
-  );
+function searchTerms(topic: string): string[] {
+  const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de"]);
+  const terms = topic.toLocaleLowerCase("tr-TR")
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(term => term.trim())
+    .filter(term => term.length > 2 && !stopWords.has(term));
+  return [...new Set(terms)].slice(0, 6);
+}
 
-  const threshold = topicTokens(topic).length <= 1 ? 0.75 : 0.5;
-  const relevant = (searchPayload.query?.search ?? [])
-    .map(page => ({ ...page, relevance: titleRelevance(topic, page.title) }))
-    .filter(page => page.relevance >= threshold)
-    .sort((a, b) => b.relevance - a.relevance)
-    .slice(0, Math.max(1, Math.min(5, maxPages)));
+/**
+ * Searches the complete phrase and its meaningful keywords one by one.
+ * Candidate pages are ranked by title/snippet overlap; no exact-title threshold is required.
+ */
+export async function findRelevantWikipediaPages(topic: string, maxPages = 3): Promise<WikiPage[]> {
+  const terms = searchTerms(topic);
+  const queries = [...new Set([topic.trim(), ...terms])].filter(Boolean);
+  const candidates = new Map<number, { pageid: number; title: string; snippet: string; score: number }>();
+
+  for (let index = 0; index < queries.length; index += 1) {
+    if (index > 0) await wait(500);
+    const searchParams = new URLSearchParams({
+      action: "query", list: "search", format: "json", srsearch: queries[index],
+      srnamespace: "0", srlimit: "12",
+    });
+    const searchPayload = await fetchWikipediaJson<{
+      query?: { search?: Array<{ pageid: number; title: string; snippet?: string }> }
+    }>(searchParams, `konu araması (${queries[index]})`);
+
+    for (const page of searchPayload.query?.search ?? []) {
+      const snippet = (page.snippet ?? "").replace(/<[^>]+>/g, " ").replace(/&[^;]+;/g, " ");
+      const titleMatches = countTopicMatches(topic, page.title);
+      const snippetMatches = countTopicMatches(topic, snippet);
+      const score = titleMatches * 10 + snippetMatches * 2;
+      const previous = candidates.get(page.pageid);
+      if (!previous || score > previous.score) {
+        candidates.set(page.pageid, { pageid: page.pageid, title: page.title, snippet, score });
+      }
+    }
+  }
+
+  const relevant = [...candidates.values()]
+    .filter(page => page.score > 0)
+    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "tr"))
+    .slice(0, Math.max(1, Math.min(3, maxPages)));
 
   if (!relevant.length) {
-    throw new Error("Konu adıyla yeterince örtüşen Türkçe Wikipedia sayfası bulunamadı; ilgisiz içerik kaydedilmedi.");
+    throw new Error("Aranan anahtar kelimelerle ilişkili Türkçe Wikipedia sayfası bulunamadı; ilgisiz içerik kaydedilmedi.");
   }
 
   const pages: WikiPage[] = [];
   for (let index = 0; index < relevant.length; index += 1) {
-    // Keep at least 500 ms between successful API calls; never request page extracts in parallel.
     await wait(500);
     const contentParams = new URLSearchParams({
       action: "query", format: "json", prop: "extracts", exintro: "0",
