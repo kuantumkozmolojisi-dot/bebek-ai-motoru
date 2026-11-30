@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdmin } from "@/lib/auth/admin";
+import { consumePublicLimit } from "@/lib/public-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,14 +33,15 @@ export async function GET() {
 
 export async function DELETE(request: Request) {
   try {
-    const access = await requireAdmin();
-    if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+    const adminToken = process.env.DATA_HUNTER_ADMIN_TOKEN;
+    if (!adminToken) return NextResponse.json({ error: "Bilgi silme servisi henüz yapılandırılmadı." }, { status: 503 });
+    if (!await consumePublicLimit(request, adminToken, "knowledge_delete", 3, 3600)) return NextResponse.json({ error: "Bu IP için saatlik silme sınırına ulaşıldı." }, { status: 429 });
     const { id } = await request.json();
     if (typeof id !== "string" || id.length > 100) {
       return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
     }
     const supabase = db();
-    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: access.adminToken });
+    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: adminToken });
     if (error || !data) return NextResponse.json({ error: "Kayıt silinemedi veya yetki doğrulanamadı." }, { status: 403 });
     return NextResponse.json({ deleted: true });
   } catch (error) {
