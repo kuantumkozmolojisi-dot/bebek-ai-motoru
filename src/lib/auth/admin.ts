@@ -13,7 +13,7 @@ export async function requireAdmin(): Promise<AdminAccess> {
   const ownerGithubId = process.env.ADMIN_GITHUB_ID?.trim();
   const adminToken = process.env.DATA_HUNTER_ADMIN_TOKEN;
 
-  if (!ownerGithubId || !/^\\d+$/.test(ownerGithubId) || !adminToken) {
+  if (!ownerGithubId || !/^\d+$/.test(ownerGithubId) || !adminToken) {
     return {
       ok: false,
       status: 503,
