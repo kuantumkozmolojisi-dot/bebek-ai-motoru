@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdmin } from "@/lib/auth/admin";
+import { consumePublicLimit } from "@/lib/public-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,8 +49,9 @@ function splitIntoChunks(text: string): string[] {
 
 export async function POST(request: Request) {
   try {
-    const access = await requireAdmin();
-    if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+    const adminToken = process.env.DATA_HUNTER_ADMIN_TOKEN;
+    if (!adminToken) return NextResponse.json({ error: "Veri Avcısı henüz yapılandırılmadı." }, { status: 503 });
+    if (!await consumePublicLimit(request, adminToken, "wikipedia_ingest", 4, 3600)) return NextResponse.json({ error: "Bu IP için saatlik bilgi toplama sınırına ulaşıldı." }, { status: 429 });
     const body = await request.json().catch(() => null);
     const keyword = body?.keyword;
 
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
 
     const { data, error } = await supabase.rpc("save_wikipedia_chunks_v2", {
       chunks,
-      admin_token: access.adminToken,
+      admin_token: adminToken,
     });
 
     if (error) {
