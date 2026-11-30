@@ -23,7 +23,7 @@ export async function GET() {
       supabase.from("bilgiler").select("id", { count: "exact", head: true }),
     ]);
     if (error || countError) throw error ?? countError;
-    const items = (data ?? []).map((row: any) => ({
+    const items = ((data ?? []) as unknown as KnowledgeRow[]).map((row) => ({
       id: row.id,
       baslik: row.baslik,
       icerik: row.icerik,
