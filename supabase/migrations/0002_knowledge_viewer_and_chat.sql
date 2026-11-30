@@ -8,7 +8,10 @@ create table if not exists private.app_secrets (
 );
 revoke all on private.app_secrets from public, anon, authenticated;
 
--- The one-time admin token is configured separately in the Supabase project.
+-- Store only the SHA-256 digest of the preview-only admin token.
+insert into private.app_secrets(name,value_hash)
+values ('data_hunter_admin_token','1e1f406f57b8f04e7b502948276aef4aab546308094491b7c28e777e9f2aff4f')
+on conflict (name) do update set value_hash=excluded.value_hash, updated_at=now();
 grant usage on schema public to anon;
 grant select on public.bilgiler to anon;
 drop policy if exists "Public can read collected knowledge" on public.bilgiler;
