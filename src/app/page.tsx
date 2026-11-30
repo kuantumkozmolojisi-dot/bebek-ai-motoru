@@ -1,89 +1,112 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 
-type Result = { saved: number; pages: number; keyword: string; source: string };
+type CrawlResult = { saved:number; pages:number; keyword:string; source:string };
+type KnowledgeItem = { id:string; baslik:string; icerik:string; ozet:string; kaynak_url:string|null; created_at:string };
+type ChatResult = { answer:string; sources:Array<{title:string;url:string|null}>; method?:string; matchedSentences?:number };
 
 export default function Home() {
-  const [keyword, setKeyword] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<Result | null>(null);
-  const [error, setError] = useState("");
+  const [keyword,setKeyword]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [result,setResult]=useState<CrawlResult|null>(null);
+  const [error,setError]=useState("");
+  const [items,setItems]=useState<KnowledgeItem[]>([]);
+  const [total,setTotal]=useState(0);
+  const [listLoading,setListLoading]=useState(true);
+  const [listError,setListError]=useState("");
+  const [question,setQuestion]=useState("");
+  const [chatLoading,setChatLoading]=useState(false);
+  const [chat,setChat]=useState<ChatResult|null>(null);
+  const [chatError,setChatError]=useState("");
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setLoading(true);
-    setResult(null);
-    setError("");
-    try {
-      const response = await fetch("/api/veri-avcisi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keyword }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "İşlem başarısız oldu.");
-      setResult(data as Result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Bir hata oluştu.");
-    } finally {
-      setLoading(false);
-    }
+  const refreshKnowledge=useCallback(async()=>{
+    setListLoading(true); setListError("");
+    try{
+      const response=await fetch("/api/bilgiler",{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error??"Bilgi havuzu yüklenemedi.");
+      setItems(data.items??[]); setTotal(data.total??0);
+    }catch(err){setListError(err instanceof Error?err.message:"Bir hata oluştu.");}
+    finally{setListLoading(false);}
+  },[]);
+  useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
+
+  async function handleCrawl(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setLoading(true);setResult(null);setError("");
+    try{
+      const response=await fetch("/api/veri-avcisi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({keyword})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"İşlem başarısız oldu.");
+      setResult(data as CrawlResult);await refreshKnowledge();
+    }catch(err){setError(err instanceof Error?err.message:"Bir hata oluştu.");}
+    finally{setLoading(false);}
+  }
+
+  async function handleChat(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setChatLoading(true);setChat(null);setChatError("");
+    try{
+      const response=await fetch("/api/sohbet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"Cevap oluşturulamadı.");
+      setChat(data as ChatResult);
+    }catch(err){setChatError(err instanceof Error?err.message:"Bir hata oluştu.");}
+    finally{setChatLoading(false);}
+  }
+
+  async function handleDelete(id:string,title:string){
+    if(!window.confirm(`“${title}” kaydını kalıcı olarak silmek istiyor musun?`)) return;
+    const adminToken=window.prompt("Silme işlemi için yönetici anahtarını gir:");
+    if(!adminToken) return;
+    try{
+      const response=await fetch("/api/bilgiler",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,adminToken})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"Kayıt silinemedi.");
+      await refreshKnowledge();
+    }catch(err){window.alert(err instanceof Error?err.message:"Silme işlemi başarısız.");}
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-5 py-10 sm:px-8 sm:py-16">
-      <div className="mb-12 inline-flex w-fit items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-3 py-1.5 text-xs text-blue-200">
-        <span className="h-2 w-2 rounded-full bg-blue-400" />
-        Kişisel yapay zekâ araştırma projesi
-      </div>
-      <section className="max-w-3xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-[.24em] text-violet-300">Kendi bilgi havuzumuzu kuruyoruz</p>
-        <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">
-          Bebek <span className="bg-gradient-to-r from-blue-300 to-violet-300 bg-clip-text text-transparent">AI</span>
-        </h1>
-        <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-300">
-          Harici üretken yapay zekâ API’si kullanmadan, açık kaynaklardan bilgi toplayan
-          ve kendi algoritmalarımızla işleyeceğimiz deneysel bir motor.
-        </p>
-      </section>
-      <section className="mt-12 rounded-3xl border border-violet-400/20 bg-violet-400/[.06] p-5 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[.2em] text-violet-300">Modül 01</p>
-            <h2 className="mt-2 text-2xl font-bold">Veri Avcısı</h2>
-          </div>
-          <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">Wikipedia bağlantısı</span>
-        </div>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-          Bir konu ara. Veri Avcısı Türkçe Vikipedi’de ilgili sayfaları bulsun,
-          metinleri temizleyip parçalara ayırsın ve kendi bilgi veritabanımıza kaydetsin.
-        </p>
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <input value={keyword} onChange={(event) => setKeyword(event.target.value)} minLength={2} maxLength={80} required
-            placeholder="Örn. enzimler, fotosentez, Osmanlı tarihi..."
-            className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-violet-400" />
-          <button disabled={loading} className="min-h-12 rounded-xl bg-violet-500 px-6 font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-60">
-            {loading ? "Bilgiler toplanıyor..." : "Bilgi topla"}
-          </button>
+    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 px-5 py-10 sm:px-8 sm:py-14">
+      <header className="mb-2">
+        <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-3 py-1.5 text-xs text-blue-200"><span className="h-2 w-2 rounded-full bg-blue-400"/>Kişisel yapay zekâ araştırma projesi</div>
+        <p className="mb-3 text-sm font-semibold uppercase tracking-[.24em] text-violet-300">Kendi bilgi havuzumuzu kuruyoruz</p>
+        <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">Bebek <span className="bg-gradient-to-r from-blue-300 to-violet-300 bg-clip-text text-transparent">AI</span></h1>
+        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300">Harici üretken yapay zekâ API’si kullanmadan, açık kaynaklardan bilgi toplayan ve kendi algoritmalarıyla arayan deneysel motor.</p>
+      </header>
+
+      <section className="rounded-3xl border border-violet-400/20 bg-violet-400/[.06] p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-violet-300">Modül 01</p><h2 className="mt-2 text-2xl font-bold">Veri Avcısı</h2></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">Türkçe Wikipedia</span></div>
+        <p className="mt-3 text-sm leading-6 text-slate-300">Bir konu ara; ilgili sayfalar temizlenip metin parçalarına bölünerek bilgi havuzuna eklensin.</p>
+        <form onSubmit={handleCrawl} className="mt-5 flex flex-col gap-3 sm:flex-row">
+          <input value={keyword} onChange={e=>setKeyword(e.target.value)} minLength={2} maxLength={80} required placeholder="Örn. enzimler, fotosentez, Osmanlı tarihi..." className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-violet-400"/>
+          <button disabled={loading} className="min-h-12 rounded-xl bg-violet-500 px-6 font-semibold text-white hover:bg-violet-400 disabled:opacity-60">{loading?"Bilgiler toplanıyor...":"Bilgi topla"}</button>
         </form>
-        {loading && <p className="mt-4 text-sm text-slate-400">Wikipedia aranıyor, metinler temizleniyor ve veritabanına kaydediliyor. Biraz sürebilir.</p>}
-        {error && <p role="alert" className="mt-4 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
-        {result && <div role="status" className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">
-          <strong>İşlem tamamlandı!</strong> “{result.keyword}” araması için {result.pages} sayfa tarandı ve {result.saved} metin parçası bilgi havuzuna kaydedildi.
-        </div>}
+        {loading&&<p className="mt-3 text-sm text-slate-400">Wikipedia aranıyor, metinler temizleniyor ve kaydediliyor…</p>}
+        {error&&<p role="alert" className="mt-3 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
+        {result&&<p role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100">“{result.keyword}” için {result.pages} sayfa tarandı, {result.saved} parça kaydedildi.</p>}
       </section>
-      <section className="mt-5 grid gap-4 sm:grid-cols-2">
-        <article className="rounded-2xl border border-white/10 bg-white/[.035] p-5">
-          <p className="text-xs text-slate-500">MODÜL 02</p><h2 className="mt-3 text-xl font-semibold">Bebek AI sohbet motoru</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-400">Bilgi havuzundaki metinleri TF-IDF ve benzerlik algoritmalarıyla bulup cevap oluşturma. Sonraki aşama.</p>
-        </article>
-        <article className="rounded-2xl border border-white/10 bg-white/[.035] p-5">
-          <p className="text-xs text-slate-500">TEMEL İLKE</p><h2 className="mt-3 text-xl font-semibold">Harici AI API yok</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-400">OpenAI, Anthropic veya Gemini üretim API’si kullanılmaz. Veri kaynağı bu modülde Türkçe Vikipedi API’sidir.</p>
-        </article>
+
+      <section className="rounded-3xl border border-white/10 bg-white/[.035] p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-blue-300">Bilgi havuzu</p><h2 className="mt-2 text-2xl font-bold">Toplanan Bilgiler</h2></div><div className="rounded-2xl border border-blue-400/20 bg-blue-400/10 px-4 py-2 text-right"><p className="text-xs text-slate-400">Toplam kayıt</p><p className="text-2xl font-bold tabular-nums text-blue-200">{total}</p></div></div>
+        <p className="mt-2 text-sm text-slate-400">En son eklenen 40 kayıt listelenir. Özet, kayıt metninin ilk bölümüdür.</p>
+        <div className="mt-5 flex justify-end"><button onClick={()=>void refreshKnowledge()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Yenile</button></div>
+        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:<div className="mt-3 space-y-3">{items.map(item=><article key={item.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-semibold text-slate-100">{item.baslik}</h3><p className="mt-1 text-xs text-slate-500">{new Date(item.created_at).toLocaleString("tr-TR")}</p></div><button onClick={()=>void handleDelete(item.id,item.baslik)} className="self-start rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button></div>
+          <p className="mt-3 text-sm leading-6 text-slate-300">{item.ozet}</p>
+          {item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="mt-3 inline-block break-all text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç</a>}
+        </article>)}</div>}
       </section>
-      <footer className="mt-auto pt-16 text-xs text-slate-600">Bebek AI Motoru · Geliştirme sürümü</footer>
+
+      <section className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[.045] p-5 sm:p-7">
+        <p className="text-xs font-semibold uppercase tracking-[.2em] text-emerald-300">Modül 02 · Retrieval</p><h2 className="mt-2 text-2xl font-bold">Bebek AI Sohbet Motoru</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-300">Sorunu bilgi havuzuna sor. Motor, Türkçe TF-IDF ve kosinüs benzerliğiyle en yakın cümleleri bulup kaynaklarıyla sunar; dış AI API'si kullanmaz.</p>
+        <form onSubmit={handleChat} className="mt-5 flex flex-col gap-3 sm:flex-row">
+          <input value={question} onChange={e=>setQuestion(e.target.value)} minLength={3} maxLength={500} required placeholder="Örn. Enzimler ne işe yarar?" className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-emerald-400"/>
+          <button disabled={chatLoading} className="min-h-12 rounded-xl bg-emerald-600 px-6 font-semibold text-white hover:bg-emerald-500 disabled:opacity-60">{chatLoading?"Bilgi aranıyor…":"Sor"}</button>
+        </form>
+        {chatLoading&&<p className="mt-3 text-sm text-slate-400">Bilgi havuzunda en alakalı cümleler aranıyor…</p>}
+        {chatError&&<p role="alert" className="mt-3 text-sm text-red-200">{chatError}</p>}
+        {chat&&<div className="mt-5 rounded-2xl border border-emerald-400/20 bg-slate-950/50 p-4"><p className="text-sm leading-7 text-slate-100">{chat.answer}</p>{chat.sources.length>0&&<div className="mt-4 border-t border-white/10 pt-3"><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Kaynaklar</p><ul className="space-y-1">{chat.sources.map(source=><li key={source.title}>{source.url?<a href={source.url} target="_blank" rel="noreferrer" className="text-sm text-blue-300 underline">{source.title}</a>:<span className="text-sm text-slate-300">{source.title}</span>}</li>)}</ul></div>}<p className="mt-3 text-[11px] text-slate-500">{chat.method} · {chat.matchedSentences??0} eşleşen cümle</p></div>}
+      </section>
+      <footer className="pb-4 pt-6 text-xs text-slate-600">Bebek AI Motoru · Geliştirme / Preview sürümü</footer>
     </main>
   );
 }
