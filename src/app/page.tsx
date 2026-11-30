@@ -80,7 +80,7 @@ export default function Home() {
       setResearchDashboard(data as ResearchDashboard); await refreshKnowledge();
     }catch(err){setResearchError(err instanceof Error?err.message:"Panel yenilenemedi.");}
     finally{setResearchBusy(false);}
-  },[]);
+  },[refreshKnowledge]);
   useEffect(()=>{void refreshResearch();},[refreshResearch]);
 
   const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik} ${item.konu??""}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
