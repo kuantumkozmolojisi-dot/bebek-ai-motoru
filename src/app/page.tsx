@@ -78,7 +78,7 @@ export default function Home() {
       if(data.dashboard) setResearchDashboard(data.dashboard as ResearchDashboard);
       if(action==="seed") setResearchNotice(`${data.added??0} yeni konu araştırma kuyruğuna eklendi.`);
       else if(action==="enqueue") {setResearchTopic("");setResearchNotice(`${data.added??0} konu kuyruğa eklendi.`);}
-      else if(action==="run") { const ok=(data.results??[]).filter((item: {status:string})=>item.status==="completed"); const saved=ok.reduce((n:number,item:{saved?:number;linked?:number})=>n+(item.saved??0)+(item.linked??0),0); const failed=(data.results??[]).filter((item:{status:string})=>item.status==="failed").length; setResearchNotice(`${ok.length} konu bilgi havuzuna yazıldı/doğrulandı · ${saved} kayıt eklendi veya mevcut kayda bağlandı${failed?` · ${failed} hata`:""}.`); await refreshKnowledge(); }
+      else if(action==="run") { const processed=(data.results??[])[0] as {topic?:string;status:string;saved?:number;linked?:number;totalForTopic?:number;error?:string}|undefined; if(processed?.status==="completed") setResearchNotice(`Şu konu araştırıldı: ${processed.topic}. ${processed.saved??0} yeni kayıt eklendi · ${processed.linked??0} mevcut kayıt klasöre bağlandı · Bu konuda toplam ${processed.totalForTopic??0} kayıt var.`); else if(processed?.status==="failed") setResearchError(`${processed.topic??"Sıradaki konu"} araştırılamadı: ${processed.error??"Bilinmeyen hata"}`); else setResearchNotice("Kuyrukta işlenecek bekleyen konu bulunamadı."); await refreshKnowledge(); }
       else if(action==="settings") setResearchNotice(extra.enabled?"Otomatik araştırma açıldı.":"Otomatik araştırma durduruldu.");
     }catch(err){setResearchError(err instanceof Error?err.message:"İşlem tamamlanamadı.");}
     finally{setResearchBusy(false);}
@@ -165,7 +165,7 @@ export default function Home() {
             <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-slate-100">Otomatik çalışma</p><p className="mt-1 text-xs text-slate-500">Açık olduğunda zamanlanmış görev kuyruğu işlemeye devam eder.</p></div><span className={researchDashboard?.settings.enabled?"rounded-full bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200":"rounded-full bg-slate-700/60 px-3 py-1 text-xs text-slate-300"}>{researchDashboard?.settings.enabled?"Etkin":"Durduruldu"}</span></div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button type="button" disabled={researchBusy} onClick={()=>void researchAction("settings",{enabled:!researchDashboard?.settings.enabled,batchSize:researchDashboard?.settings.batch_size??1})} className="min-h-11 rounded-xl bg-cyan-600 px-4 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{researchDashboard?.settings.enabled?"Otomatik araştırmayı durdur":"Otomatik araştırmayı başlat"}</button>
-              <button type="button" disabled={researchBusy} onClick={()=>void researchAction("run")} className="min-h-11 rounded-xl border border-cyan-300/25 px-4 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 disabled:opacity-50">Otonom Taramayı Şimdi Başlat</button>
+              <button type="button" disabled={researchBusy} onClick={()=>void researchAction("run")} className="min-h-11 rounded-xl border border-cyan-300/25 px-4 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 disabled:opacity-50">Şimdi Çalıştır</button>
               <button type="button" disabled={researchBusy} onClick={()=>void refreshResearch()} className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 hover:bg-white/5 disabled:opacity-50">Durumu yenile</button>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>Her otomatik turda:</span><select aria-label="Tur başına konu sayısı" value={researchDashboard?.settings.batch_size??1} onChange={e=>void researchAction("settings",{enabled:Boolean(researchDashboard?.settings.enabled),batchSize:Number(e.target.value)})} className="min-h-9 rounded-lg border border-white/10 bg-slate-900 px-2 text-slate-200"><option value={1}>1 konu</option><option value={2}>2 konu</option><option value={3}>3 konu</option><option value={5}>5 konu</option></select><span>· Günlük otomasyon, yayın ortamında CRON_SECRET tanımlandığında çalışır.</span></div>
@@ -201,6 +201,40 @@ export default function Home() {
         {chatLoading&&<p className="mt-3 text-sm text-slate-400">Bilgi havuzunda en alakalı cümleler aranıyor…</p>}
         {chatError&&<p role="alert" className="mt-3 text-sm text-red-200">{chatError}</p>}
         {chat&&<div className="mt-5 rounded-2xl border border-emerald-400/20 bg-slate-950/50 p-4"><p className="text-sm leading-7 text-slate-100">{chat.answer}</p>{chat.sources.length>0&&<div className="mt-4 border-t border-white/10 pt-3"><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Kaynaklar</p><ul className="space-y-1">{chat.sources.map(source=><li key={source.title}>{source.url?<a href={source.url} target="_blank" rel="noreferrer" className="text-sm text-blue-300 underline">{source.title}</a>:<span className="text-sm text-slate-300">{source.title}</span>}</li>)}</ul></div>}<p className="mt-3 text-[11px] text-slate-500">{chat.method} · {chat.matchedSentences??0} eşleşen cümle</p></div>}
+      </section>
+      <section className="rounded-3xl border border-amber-400/20 bg-amber-400/[.035] p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.2em] text-amber-300">Veritabanı doğrulaması</p>
+            <h2 className="mt-2 text-2xl font-bold">Son Eklenen Canlı Kayıtlar</h2>
+            <p className="mt-2 text-sm text-slate-400">Supabase bilgiler tablosundaki en son 20 kayıt. İçerikler doğrudan veritabanından okunur.</p>
+          </div>
+          <button type="button" onClick={()=>void refreshKnowledge()} disabled={listLoading} className="min-h-10 rounded-xl border border-amber-300/25 px-4 text-sm font-semibold text-amber-100 hover:bg-amber-300/10 disabled:opacity-50">{listLoading?"Yükleniyor…":"Yenile"}</button>
+        </div>
+        {listError ? <p role="alert" className="mt-4 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{listError}</p> :
+          listLoading && items.length===0 ? <p className="py-6 text-sm text-slate-400">Canlı kayıtlar yükleniyor…</p> :
+          items.length===0 ? <p className="py-6 text-sm text-slate-400">Veritabanında henüz kayıt yok.</p> :
+          <div className="mt-4 overflow-x-auto rounded-xl border border-white/10">
+            <table className="w-full min-w-[760px] table-fixed text-left text-sm">
+              <thead className="bg-slate-900/90 text-xs uppercase tracking-wide text-slate-400">
+                <tr>
+                  <th className="w-32 px-3 py-3">Ders Adı</th>
+                  <th className="w-44 px-3 py-3">Konu Başlığı</th>
+                  <th className="w-48 px-3 py-3">Kaynak URL'si</th>
+                  <th className="px-3 py-3">İçeriğin İlk 200 Karakteri</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[.07]">
+                {items.slice(0,20).map(item=><tr key={item.id} className="align-top hover:bg-white/[.025]">
+                  <td className="px-3 py-3 text-slate-300">{item.kategori??categoryFor(`${item.topic_name??""} ${item.konu??""}`)}</td>
+                  <td className="px-3 py-3 font-medium text-slate-200">{item.topic_name??item.konu??item.baslik}</td>
+                  <td className="break-all px-3 py-3">{item.kaynak_url?<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="text-blue-300 underline decoration-blue-300/40 underline-offset-2">{item.kaynak_url}</a>:<span className="text-slate-500">Kaynak yok</span>}</td>
+                  <td className="whitespace-pre-wrap px-3 py-3 leading-6 text-slate-400">{item.icerik.length>200?`${item.icerik.slice(0,200)}…`:item.icerik}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>}
+        <p className="mt-3 text-xs text-slate-500">Gösterilen kayıt: {Math.min(items.length,20)} / {total} toplam kayıt</p>
       </section>
       <footer className="pb-4 pt-6 text-xs text-slate-600">Bebek AI Motoru · Geliştirme / Preview sürümü</footer>
     </main>
