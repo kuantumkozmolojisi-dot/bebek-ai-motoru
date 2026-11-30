@@ -78,9 +78,10 @@ export async function POST(request: Request) {
     console.error("Data Hunter failed:", error);
     const isTimeout = error instanceof Error && error.name === "TimeoutError";
     const message = error instanceof Error ? error.message : "Beklenmeyen bir hata oluştu.";
+    const isNoRelevantPage = message.includes("yeterince örtüşen");
     return NextResponse.json({
       error: isTimeout ? "Wikipedia araması zaman aşımına uğradı. Tekrar deneyebilirsin." : message,
-      code: isTimeout ? "WIKIPEDIA_TIMEOUT" : "UNEXPECTED_ERROR",
-    }, { status: 500 });
+      code: isTimeout ? "WIKIPEDIA_TIMEOUT" : isNoRelevantPage ? "NO_RELEVANT_RESULTS" : "UNEXPECTED_ERROR",
+    }, { status: isTimeout ? 504 : isNoRelevantPage ? 404 : 500 });
   }
 }
