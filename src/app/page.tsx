@@ -6,6 +6,22 @@ type CrawlResult = { saved:number; skipped:number; scannedPages:number; prepared
 type KnowledgeItem = { id:string; baslik:string; icerik:string; ozet:string; kaynak_url:string|null; created_at:string };
 type ChatResult = { answer:string; sources:Array<{title:string;url:string|null}>; method?:string; matchedSentences?:number };
 
+
+type KnowledgeGroup = { label: string; icon: string; items: KnowledgeItem[] };
+function categoryFor(value: string): string {
+ const s=value.toLocaleLowerCase("tr-TR");
+ if (/biyoloji|enzim|hücre|canlı|protein|karbonhidrat|lipit|vitamin|nükleik|atp|fotosentez|ekoloji|kalıtım/.test(s)) return "Biyoloji";
+ if (/edebiyat|şiir|şair|yazar|roman|hikâye|hikaye|destan|edebî|edebi|nazım|akım/.test(s)) return "Edebiyat";
+ if (/tyt|ayt|ilk çağ|ilkçağ|orta çağ|osmanlı|selçuklu|inkılap|atatürk|tarih|savaş|devlet|uygarlık|medeniyet|cumhuriyet|kurtuluş/.test(s)) return "Tarih";
+ return "Genel Bilgiler";
+}
+function groupKnowledge(items: KnowledgeItem[]): KnowledgeGroup[] {
+ const map=new Map<string,KnowledgeItem[]>();
+ for(const item of items){const label=categoryFor(`${item.konu??""} ${item.baslik}`);map.set(label,[...(map.get(label)??[]),item]);}
+ const order=["Tarih","Biyoloji","Edebiyat","Genel Bilgiler"]; const icons:Record<string,string>={Tarih:"🏛️",Biyoloji:"🧬",Edebiyat:"📚","Genel Bilgiler":"🗂️"};
+ return [...map.entries()].sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).map(([label,items])=>({label,icon:icons[label],items}));
+}
+
 export default function Home() {
   const [keyword,setKeyword]=useState("");
   const [knowledgeFilter,setKnowledgeFilter]=useState("");
@@ -32,7 +48,8 @@ export default function Home() {
     finally{setListLoading(false);}
   },[]);
   useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
-  const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
+  const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik} ${item.konu??""}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
+  const groupedItems=groupKnowledge(filteredItems);
 
   async function handleCrawl(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setLoading(true);setResult(null);setError("");
@@ -91,12 +108,7 @@ export default function Home() {
         <p className="mt-2 text-sm text-slate-400">En son eklenen 40 kayıt listelenir. Kaynak, konu ve metin içeriğinde arama yapabilirsin.</p>
         <input value={knowledgeFilter} onChange={e=>setKnowledgeFilter(e.target.value)} placeholder="Bilgi havuzunda ara..." className="mt-4 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950/60 px-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-blue-400"/>
         <div className="mt-5 flex justify-end"><button onClick={()=>void refreshKnowledge()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Yenile</button></div>
-        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:filteredItems.length===0?<p className="py-8 text-center text-sm text-slate-400">Bu aramayla eşleşen kayıt yok.</p>:<div className="mt-3 space-y-3">{filteredItems.map(item=><article key={item.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-semibold text-slate-100">{item.baslik}</h3><p className="mt-1 text-xs text-slate-500">{new Date(item.created_at).toLocaleString("tr-TR")}</p></div><button onClick={()=>void handleDelete(item.id,item.baslik)} className="self-start rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button></div>
-          <p className="mt-3 text-sm leading-6 text-slate-300">{item.ozet}</p>
-          <p className="mt-2 text-[11px] text-slate-500">Kaynak: Türkçe Vikipedi</p>
-          {item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="mt-3 inline-block break-all text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç</a>}
-        </article>)}</div>}
+        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:filteredItems.length===0?<p className="py-8 text-center text-sm text-slate-400">Bu aramayla eşleşen kayıt yok.</p>:<div className="mt-3 space-y-3">>{groupedItems.map(group=><details key={group.label} className="group overflow-hidden rounded-2xl border border-white/10 bg-slate-950/35" open={Boolean(knowledgeFilter)}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-white/[.03]"><span className="flex min-w-0 items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.06] text-xl">{group.icon}</span><span><span className="block font-semibold text-slate-100">{group.label}</span><span className="mt-0.5 block text-xs text-slate-500">{group.items.length} kayıt · açmak için dokun</span></span></span><span className="flex items-center gap-3"><span className="rounded-full bg-white/[.07] px-2.5 py-1 text-xs tabular-nums text-slate-300">{group.items.length}</span><span className="text-slate-400 transition-transform group-open:rotate-180">⌄</span></span></summary><div className="space-y-2 border-t border-white/[.07] p-3">{group.items.map(item=><details key={item.id} className="rounded-xl border border-white/[.07] bg-slate-900/60"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3"><span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-200">{item.baslik}</span><span className="mt-1 block text-[11px] text-slate-500">{new Date(item.created_at).toLocaleDateString("tr-TR")} · Bilgi parçası</span></span><span className="shrink-0 text-xs text-blue-300">İçeriği aç +</span></summary><div className="border-t border-white/[.06] px-4 py-3"><p className="text-sm leading-6 text-slate-300">{item.ozet}</p><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-3">{item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç ↗</a>}<span className="text-xs text-slate-500">Türkçe Vikipedi</span></div><button onClick={()=>void handleDelete(item.id,item.baslik)} className="rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button></div></div></details>)}</div></details>)}</div>}
       </section>
 
       <section className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[.045] p-5 sm:p-7">
