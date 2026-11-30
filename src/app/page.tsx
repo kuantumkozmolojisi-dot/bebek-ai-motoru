@@ -2,12 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-type CrawlResult = { saved:number; pages:number; keyword:string; source:string };
+type CrawlResult = { saved:number; skipped:number; scannedPages:number; preparedChunks:number; keyword:string; source:string; attribution:string };
 type KnowledgeItem = { id:string; baslik:string; icerik:string; ozet:string; kaynak_url:string|null; created_at:string };
 type ChatResult = { answer:string; sources:Array<{title:string;url:string|null}>; method?:string; matchedSentences?:number };
 
 export default function Home() {
-  const [keyword,setKeyword]=useState("");
+  const [keyword,setKeyword]=useState("");\n  const [knowledgeFilter,setKnowledgeFilter]=useState("");
   const [loading,setLoading]=useState(false);
   const [result,setResult]=useState<CrawlResult|null>(null);
   const [error,setError]=useState("");
@@ -30,7 +30,7 @@ export default function Home() {
     }catch(err){setListError(err instanceof Error?err.message:"Bir hata oluştu.");}
     finally{setListLoading(false);}
   },[]);
-  useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
+  useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);\n  const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
 
   async function handleCrawl(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setLoading(true);setResult(null);setError("");
@@ -69,11 +69,11 @@ export default function Home() {
         <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-3 py-1.5 text-xs text-blue-200"><span className="h-2 w-2 rounded-full bg-blue-400"/>Kişisel yapay zekâ araştırma projesi</div>
         <p className="mb-3 text-sm font-semibold uppercase tracking-[.24em] text-violet-300">Kendi bilgi havuzumuzu kuruyoruz</p>
         <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">Bebek <span className="bg-gradient-to-r from-blue-300 to-violet-300 bg-clip-text text-transparent">AI</span></h1>
-        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300">Harici üretken yapay zekâ API’si kullanmadan, açık kaynaklardan bilgi toplayan ve kendi algoritmalarıyla arayan deneysel motor.</p>
+        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300">Harici üretken yapay zekâ API’si kullanmadan, açık kaynaklardan bilgi toplayan ve kendi algoritmalarıyla arayan deneysel motor. Toplanan her parçanın kaynağı bilgi havuzunda saklanır.</p>
       </header>
 
       <section className="rounded-3xl border border-violet-400/20 bg-violet-400/[.06] p-5 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-violet-300">Modül 01</p><h2 className="mt-2 text-2xl font-bold">Veri Avcısı</h2></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">Türkçe Wikipedia</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-violet-300">Modül 01</p><h2 className="mt-2 text-2xl font-bold">Veri Avcısı</h2></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">Türkçe Vikipedi API</span></div>
         <p className="mt-3 text-sm leading-6 text-slate-300">Bir konu ara; ilgili sayfalar temizlenip metin parçalarına bölünerek bilgi havuzuna eklensin.</p>
         <form onSubmit={handleCrawl} className="mt-5 flex flex-col gap-3 sm:flex-row">
           <input value={keyword} onChange={e=>setKeyword(e.target.value)} minLength={2} maxLength={80} required placeholder="Örn. enzimler, fotosentez, Osmanlı tarihi..." className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-violet-400"/>
@@ -81,16 +81,16 @@ export default function Home() {
         </form>
         {loading&&<p className="mt-3 text-sm text-slate-400">Wikipedia aranıyor, metinler temizleniyor ve kaydediliyor…</p>}
         {error&&<p role="alert" className="mt-3 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
-        {result&&<p role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100">“{result.keyword}” için {result.pages} sayfa tarandı, {result.saved} parça kaydedildi.</p>}
+        {result&&<div role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100"><p className="font-semibold">“{result.keyword}” taraması tamamlandı.</p><p className="mt-1">{result.scannedPages} sayfa incelendi · {result.preparedChunks} parça hazırlandı · {result.saved} yeni kayıt eklendi · {result.skipped} tekrar kayıt atlandı.</p><p className="mt-2 text-xs text-emerald-200/70">{result.attribution}</p></div>}
       </section>
 
       <section className="rounded-3xl border border-white/10 bg-white/[.035] p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-blue-300">Bilgi havuzu</p><h2 className="mt-2 text-2xl font-bold">Toplanan Bilgiler</h2></div><div className="rounded-2xl border border-blue-400/20 bg-blue-400/10 px-4 py-2 text-right"><p className="text-xs text-slate-400">Toplam kayıt</p><p className="text-2xl font-bold tabular-nums text-blue-200">{total}</p></div></div>
-        <p className="mt-2 text-sm text-slate-400">En son eklenen 40 kayıt listelenir. Özet, kayıt metninin ilk bölümüdür.</p>
+        <p className="mt-2 text-sm text-slate-400">En son eklenen 40 kayıt listelenir. Kaynak, konu ve metin içeriğinde arama yapabilirsin.</p>\n        <input value={knowledgeFilter} onChange={e=>setKnowledgeFilter(e.target.value)} placeholder="Bilgi havuzunda ara..." className="mt-4 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950/60 px-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-blue-400"/>
         <div className="mt-5 flex justify-end"><button onClick={()=>void refreshKnowledge()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Yenile</button></div>
-        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:<div className="mt-3 space-y-3">{items.map(item=><article key={item.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:filteredItems.length===0?<p className="py-8 text-center text-sm text-slate-400">Bu aramayla eşleşen kayıt yok.</p>:<div className="mt-3 space-y-3">{filteredItems.map(item=><article key={item.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-semibold text-slate-100">{item.baslik}</h3><p className="mt-1 text-xs text-slate-500">{new Date(item.created_at).toLocaleString("tr-TR")}</p></div><button onClick={()=>void handleDelete(item.id,item.baslik)} className="self-start rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button></div>
-          <p className="mt-3 text-sm leading-6 text-slate-300">{item.ozet}</p>
+          <p className="mt-3 text-sm leading-6 text-slate-300">{item.ozet}</p>\n          <p className="mt-2 text-[11px] text-slate-500">Kaynak: Türkçe Vikipedi</p>
           {item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="mt-3 inline-block break-all text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç</a>}
         </article>)}</div>}
       </section>
