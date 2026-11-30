@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { createClient as createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 type CrawlResult = { saved:number; skipped:number; scannedPages:number; preparedChunks:number; keyword:string; source:string; attribution:string };
 type KnowledgeItem = { id:string; baslik:string; icerik:string; ozet:string; kaynak_url:string|null; konu?:string|null; created_at:string };
@@ -39,8 +40,8 @@ export default function Home() {
   const [chatLoading,setChatLoading]=useState(false);
   const [chat,setChat]=useState<ChatResult|null>(null);
   const [chatError,setChatError]=useState("");
-  const [researchAdminToken,setResearchAdminToken]=useState("");
   const [researchLoggedIn,setResearchLoggedIn]=useState(false);
+  const [researchLoginBusy,setResearchLoginBusy]=useState(false);
   const [researchDashboard,setResearchDashboard]=useState<ResearchDashboard|null>(null);
   const [researchTopic,setResearchTopic]=useState("");
   const [researchCategory,setResearchCategory]=useState("Biyoloji");
@@ -59,14 +60,17 @@ export default function Home() {
     finally{setListLoading(false);}
   },[]);
   useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
-  async function handleResearchAuth(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setResearchBusy(true);setResearchError("");setResearchNotice("");
-    try{
-      const response=await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"auth",adminToken:researchAdminToken})});
-      const data=await response.json();if(!response.ok) throw new Error(data.error??"Yönetici girişi başarısız.");
-      setResearchDashboard(data.dashboard as ResearchDashboard);setResearchLoggedIn(true);setResearchAdminToken("");setResearchNotice("Araştırma paneline güvenli giriş yapıldı.");
-    }catch(err){setResearchError(err instanceof Error?err.message:"Giriş yapılamadı.");}
-    finally{setResearchBusy(false);}
+  async function loginResearch(){
+    setResearchLoginBusy(true);setResearchError("");setResearchNotice("");
+    const supabase=createBrowserSupabaseClient();
+    const {error}=await supabase.auth.signInWithOAuth({
+      provider:"github",
+      options:{redirectTo:`${window.location.origin}/auth/callback?next=/`},
+    });
+    if(error){
+      setResearchError("GitHub girişi başlatılamadı. Supabase GitHub OAuth ayarlarını kontrol et.");
+      setResearchLoginBusy(false);
+    }
   }
   async function researchAction(action:string,extra:Record<string,unknown>={}){
     setResearchBusy(true);setResearchError("");setResearchNotice("");
@@ -86,15 +90,17 @@ export default function Home() {
     try{
       const response=await fetch("/api/otonom-arastirma",{cache:"no-store"});
       const data=await response.json();
-      if(response.status===401){setResearchLoggedIn(false);setResearchDashboard(null);return;}
+      if(response.status===401||response.status===403){setResearchLoggedIn(false);setResearchDashboard(null);return;}
       if(!response.ok) throw new Error(data.error??"Araştırma durumu alınamadı.");
       setResearchDashboard(data as ResearchDashboard);setResearchLoggedIn(true);
     }catch(err){setResearchError(err instanceof Error?err.message:"Panel yenilenemedi.");}
     finally{setResearchBusy(false);}
   },[]);
   async function logoutResearch(){
-    await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
-    setResearchLoggedIn(false);setResearchDashboard(null);setResearchNotice("Araştırma panelinden çıkış yapıldı.");
+    const supabase=createBrowserSupabaseClient();
+    const {error}=await supabase.auth.signOut();
+    if(error){setResearchError("Oturum kapatılamadı.");return;}
+    setResearchLoggedIn(false);setResearchDashboard(null);setResearchNotice("Yönetici oturumu kapatıldı.");
   }
 
   useEffect(()=>{void refreshResearch();},[refreshResearch]);
@@ -125,10 +131,8 @@ export default function Home() {
 
   async function handleDelete(id:string,title:string){
     if(!window.confirm(`“${title}” kaydını kalıcı olarak silmek istiyor musun?`)) return;
-    const adminToken=window.prompt("Silme işlemi için yönetici anahtarını gir:");
-    if(!adminToken) return;
     try{
-      const response=await fetch("/api/bilgiler",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,adminToken})});
+      const response=await fetch("/api/bilgiler",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
       const data=await response.json();if(!response.ok) throw new Error(data.error??"Kayıt silinemedi.");
       await refreshKnowledge();
     }catch(err){window.alert(err instanceof Error?err.message:"Silme işlemi başarısız.");}
@@ -143,7 +147,7 @@ export default function Home() {
         <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300">Harici üretken yapay zekâ API’si kullanmadan, açık kaynaklardan bilgi toplayan ve kendi algoritmalarıyla arayan deneysel motor. Toplanan her parçanın kaynağı bilgi havuzunda saklanır.</p>
       </header>
 
-      <section className="rounded-3xl border border-violet-400/20 bg-violet-400/[.06] p-5 sm:p-7">
+      {researchLoggedIn && <section className="rounded-3xl border border-violet-400/20 bg-violet-400/[.06] p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-violet-300">Modül 01</p><h2 className="mt-2 text-2xl font-bold">Veri Avcısı</h2></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">Türkçe Vikipedi API</span></div>
         <p className="mt-3 text-sm leading-6 text-slate-300">Bir konu ara; ilgili sayfalar temizlenip metin parçalarına bölünerek bilgi havuzuna eklensin.</p>
         <form onSubmit={handleCrawl} className="mt-5 flex flex-col gap-3 sm:flex-row">
@@ -153,7 +157,7 @@ export default function Home() {
         {loading&&<p className="mt-3 text-sm text-slate-400">Wikipedia aranıyor, metinler temizleniyor ve kaydediliyor…</p>}
         {error&&<p role="alert" className="mt-3 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
         {result&&<div role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100"><p className="font-semibold">“{result.keyword}” taraması tamamlandı.</p><p className="mt-1">{result.scannedPages} sayfa incelendi · {result.preparedChunks} parça hazırlandı · {result.saved} yeni kayıt eklendi · {result.skipped} tekrar kayıt atlandı.</p><p className="mt-2 text-xs text-emerald-200/70">{result.attribution}</p></div>}
-      </section>
+      </section>}
 
       <section className="rounded-3xl border border-cyan-400/20 bg-cyan-400/[.045] p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,14 +165,10 @@ export default function Home() {
           <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 text-xs text-cyan-100">Kontrollü araştırma kuyruğu</span>
         </div>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Bebek AI konu listesini sırayla işler, Türkçe Wikipedia kaynağından metin toplar, mevcut tekrar korumasından geçirir ve ana bilgi havuzuna kaydeder. Her kayıt kaynak bağlantısıyla saklanır; otomatik toplanan içerik ayrıca editoryal inceleme gerektirir.</p>
-        {!researchLoggedIn?<form onSubmit={handleResearchAuth} className="mt-5 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-          <label htmlFor="research-admin-token" className="mb-2 block text-sm font-medium text-slate-200">Yönetici anahtarı</label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input id="research-admin-token" type="password" autoComplete="current-password" value={researchAdminToken} onChange={e=>setResearchAdminToken(e.target.value)} required placeholder="Araştırma paneli için yönetici anahtarı" className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-900 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-cyan-400"/>
-            <button disabled={researchBusy} className="min-h-12 rounded-xl bg-cyan-600 px-6 font-semibold text-white hover:bg-cyan-500 disabled:opacity-60">{researchBusy?"Doğrulanıyor…":"Yönetici girişi"}</button>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">Anahtar tarayıcı depolamasına yazılmaz; yalnızca 8 saatlik HttpOnly oturum çerezi kullanılır.</p>
-        </form>:<div className="mt-5 space-y-4">
+        {!researchLoggedIn?<div className="mt-5 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
+          <p className="text-sm text-slate-300">Yönetim araçları yalnızca proje sahibine açıktır. Yetki, GitHub hesabının doğrulanmış kimliğiyle kontrol edilir.</p>
+          <button type="button" onClick={()=>void loginResearch()} disabled={researchLoginBusy} className="mt-4 min-h-12 rounded-xl bg-cyan-600 px-6 font-semibold text-white hover:bg-cyan-500 disabled:opacity-60">{researchLoginBusy?"GitHub'a yönlendiriliyor…":"GitHub ile yönetici girişi"}</button>
+        </div>:<div className="mt-5 space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {[["Kuyruk",researchDashboard?.stats.total??0],["Bekliyor",researchDashboard?.stats.pending??0],["İşleniyor",researchDashboard?.stats.running??0],["Tamamlandı",researchDashboard?.stats.completed??0],["Hata",researchDashboard?.stats.failed??0]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-white/[.08] bg-slate-950/55 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold tabular-nums text-slate-100">{value}</p></div>)}
           </div>
@@ -197,7 +197,7 @@ export default function Home() {
         <p className="mt-2 text-sm text-slate-400">En son eklenen 40 kayıt listelenir. Kaynak, konu ve metin içeriğinde arama yapabilirsin.</p>
         <input value={knowledgeFilter} onChange={e=>setKnowledgeFilter(e.target.value)} placeholder="Bilgi havuzunda ara..." className="mt-4 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950/60 px-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-blue-400"/>
         <div className="mt-5 flex justify-end"><button onClick={()=>void refreshKnowledge()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Yenile</button></div>
-        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:filteredItems.length===0?<p className="py-8 text-center text-sm text-slate-400">Bu aramayla eşleşen kayıt yok.</p>:<div className="mt-3 space-y-3">{groupedItems.map(group=><details key={group.label} className="group overflow-hidden rounded-2xl border border-white/10 bg-slate-950/35" open={Boolean(knowledgeFilter)}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-white/[.03]"><span className="flex min-w-0 items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.06] text-xl">{group.icon}</span><span><span className="block font-semibold text-slate-100">{group.label}</span><span className="mt-0.5 block text-xs text-slate-500">{group.topics.reduce((n,t)=>n+t.items.length,0)} kayıt · {group.topics.length} konu</span></span></span><span className="flex items-center gap-3"><span className="rounded-full bg-white/[.07] px-2.5 py-1 text-xs tabular-nums text-slate-300">{group.topics.reduce((n,t)=>n+t.items.length,0)}</span><span className="text-slate-400 transition-transform group-open:rotate-180">⌄</span></span></summary><div className="space-y-2 border-t border-white/[.07] p-3">{group.topics.map(topic=><details key={topic.label} className="rounded-xl border border-white/[.07] bg-slate-900/60"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3"><span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-200">{topic.label}</span><span className="mt-1 block text-[11px] text-slate-500">{topic.items.length} bilgi parçası</span></span><span className="shrink-0 text-xs text-blue-300">Aç +</span></summary><div className="space-y-2 border-t border-white/[.06] p-3">{topic.items.map(item=><details key={item.id} className="rounded-lg border border-white/[.06] bg-slate-950/60"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3"><span className="min-w-0"><span className="block truncate text-sm text-slate-300">{item.baslik}</span><span className="mt-1 block text-[11px] text-slate-600">{new Date(item.created_at).toLocaleDateString("tr-TR")}</span></span><span className="shrink-0 text-[11px] text-slate-500">Detay</span></summary><div className="border-t border-white/[.06] px-3 py-3"><p className="text-sm leading-6 text-slate-300">{item.ozet}</p><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-3">{item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç ↗</a>}<span className="text-xs text-slate-500">Türkçe Vikipedi</span></div><button onClick={()=>void handleDelete(item.id,item.baslik)} className="rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button></div></div></details>)}</div></details>)}</div></details>)}</div>}
+        {listLoading?<p className="py-8 text-center text-sm text-slate-400">Bilgiler yükleniyor…</p>:listError?<p className="py-5 text-sm text-red-200">{listError}</p>:items.length===0?<p className="py-8 text-center text-sm text-slate-400">Henüz kayıt bulunmuyor.</p>:filteredItems.length===0?<p className="py-8 text-center text-sm text-slate-400">Bu aramayla eşleşen kayıt yok.</p>:<div className="mt-3 space-y-3">{groupedItems.map(group=><details key={group.label} className="group overflow-hidden rounded-2xl border border-white/10 bg-slate-950/35" open={Boolean(knowledgeFilter)}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-white/[.03]"><span className="flex min-w-0 items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.06] text-xl">{group.icon}</span><span><span className="block font-semibold text-slate-100">{group.label}</span><span className="mt-0.5 block text-xs text-slate-500">{group.topics.reduce((n,t)=>n+t.items.length,0)} kayıt · {group.topics.length} konu</span></span></span><span className="flex items-center gap-3"><span className="rounded-full bg-white/[.07] px-2.5 py-1 text-xs tabular-nums text-slate-300">{group.topics.reduce((n,t)=>n+t.items.length,0)}</span><span className="text-slate-400 transition-transform group-open:rotate-180">⌄</span></span></summary><div className="space-y-2 border-t border-white/[.07] p-3">{group.topics.map(topic=><details key={topic.label} className="rounded-xl border border-white/[.07] bg-slate-900/60"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3"><span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-200">{topic.label}</span><span className="mt-1 block text-[11px] text-slate-500">{topic.items.length} bilgi parçası</span></span><span className="shrink-0 text-xs text-blue-300">Aç +</span></summary><div className="space-y-2 border-t border-white/[.06] p-3">{topic.items.map(item=><details key={item.id} className="rounded-lg border border-white/[.06] bg-slate-950/60"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3"><span className="min-w-0"><span className="block truncate text-sm text-slate-300">{item.baslik}</span><span className="mt-1 block text-[11px] text-slate-600">{new Date(item.created_at).toLocaleDateString("tr-TR")}</span></span><span className="shrink-0 text-[11px] text-slate-500">Detay</span></summary><div className="border-t border-white/[.06] px-3 py-3"><p className="text-sm leading-6 text-slate-300">{item.ozet}</p><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-3">{item.kaynak_url&&<a href={item.kaynak_url} target="_blank" rel="noreferrer" className="text-xs text-blue-300 underline decoration-blue-300/40 underline-offset-4">Kaynağı aç ↗</a>}<span className="text-xs text-slate-500">Türkçe Vikipedi</span></div>{researchLoggedIn&&<button onClick={()=>void handleDelete(item.id,item.baslik)} className="rounded-lg border border-red-400/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-400/10">Sil</button>}</div></div></details>)}</div></details>)}</div></details>)}</div>}
       </section>
 
       <section className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[.045] p-5 sm:p-7">
