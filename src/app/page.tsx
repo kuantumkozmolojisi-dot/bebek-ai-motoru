@@ -101,7 +101,7 @@ export default function Home() {
 
       <section className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[.045] p-5 sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-[.2em] text-emerald-300">Modül 02 · Retrieval</p><h2 className="mt-2 text-2xl font-bold">Bebek AI Sohbet Motoru</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-300">Sorunu bilgi havuzuna sor. Motor, Türkçe TF-IDF ve kosinüs benzerliğiyle en yakın cümleleri bulup kaynaklarıyla sunar; dış AI API'si kullanmaz.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-300">Sorunu bilgi havuzuna sor. Motor, Türkçe TF-IDF ve kosinüs benzerliğiyle en yakın cümleleri bulup kaynaklarıyla sunar; dış AI API’si kullanmaz.</p>
         <form onSubmit={handleChat} className="mt-5 flex flex-col gap-3 sm:flex-row">
           <input value={question} onChange={e=>setQuestion(e.target.value)} minLength={3} maxLength={500} required placeholder="Örn. Enzimler ne işe yarar?" className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-emerald-400"/>
           <button disabled={chatLoading} className="min-h-12 rounded-xl bg-emerald-600 px-6 font-semibold text-white hover:bg-emerald-500 disabled:opacity-60">{chatLoading?"Bilgi aranıyor…":"Sor"}</button>
