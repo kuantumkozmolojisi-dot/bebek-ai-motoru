@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { discoverWikipediaTopics, runResearchBatch } from "@/lib/research/worker";
+import { runResearchBatch } from "@/lib/research/worker";
 import { consumePublicLimit } from "@/lib/public-rate-limit";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -11,14 +11,14 @@ export async function GET(){const token=process.env.DATA_HUNTER_ADMIN_TOKEN;if(!
 export async function POST(request:Request){
  const token=process.env.DATA_HUNTER_ADMIN_TOKEN;if(!token)return NextResponse.json({error:"Araştırma servisi henüz yapılandırılmadı."},{status:503});
  const body=await request.json().catch(()=>null),action=body?.action;
- const limits:Record<string,{max:number;window:number}>={seed:{max:2,window:3600},enqueue:{max:8,window:3600},settings:{max:12,window:3600},run:{max:4,window:3600}},limit=limits[action];
+ const limits:Record<string,{max:number;window:number}>={seed:{max:4,window:3600},enqueue:{max:20,window:3600},settings:{max:20,window:3600},run:{max:15,window:3600}},limit=limits[action];
  if(!limit)return NextResponse.json({error:"Bilinmeyen işlem."},{status:400});
  try{
   if(!await consumePublicLimit(request,token,`research_${action}`,limit.max,limit.window))return NextResponse.json({error:"Bu IP için saatlik işlem sınırına ulaşıldı. Daha sonra tekrar dene."},{status:429});
   const client=db();
   if(action==="seed"||action==="enqueue"){
    if(action==="enqueue"&&(typeof body?.konu!=="string"||body.konu.trim().length<2||body.konu.trim().length>120))return NextResponse.json({error:"Konu adı 2-120 karakter arasında olmalı."},{status:400});
-   const categories=["Biyoloji","Tarih","Edebiyat","Genel Bilgiler"],category=categories.includes(body?.kategori)?body.kategori:"Genel Bilgiler";
+   const categories=["Biyoloji","Tarih","Edebiyat"];if(action==="enqueue"&&!categories.includes(body?.kategori))return NextResponse.json({error:"Kategori Biyoloji, Tarih veya Edebiyat olmalı."},{status:400});const category=categories.includes(body?.kategori)?body.kategori:"Biyoloji";
    const topics=action==="seed"?starterTopics:[{konu:body.konu.trim(),kategori:category,oncelik:1}],{data,error}=await client.rpc("autonomous_research_enqueue",{admin_token:token,topics});if(error)throw error;
    return NextResponse.json({added:Number(data??0),dashboard:await dashboard(token)});
   }
@@ -29,10 +29,10 @@ export async function POST(request:Request){
   if(action==="run"){
    const current=await dashboard(token),wasEnabled=Boolean(current?.settings?.enabled);
    if(!wasEnabled){const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:true,p_batch_size:5});if(error)throw error;}
-   let discovery,results;
-   try{discovery=await discoverWikipediaTopics(token,5);results=await runResearchBatch(token,5);}
+   let results;
+   try{results=await runResearchBatch(token,5);}
    finally{if(!wasEnabled)await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:false,p_batch_size:1});}
-   return NextResponse.json({discovery,results,dashboard:await dashboard(token)});
+   return NextResponse.json({results,dashboard:await dashboard(token)});
   }
   return NextResponse.json({error:"Bilinmeyen işlem."},{status:400});
  }catch(error){console.error("Autonomous research API failed:",error);return NextResponse.json({error:error instanceof Error?error.message:"İşlem tamamlanamadı."},{status:500});}
