@@ -10,7 +10,7 @@ revoke all on private.app_secrets from public, anon, authenticated;
 
 -- Store only the SHA-256 digest of the preview-only admin token.
 insert into private.app_secrets(name,value_hash)
-values ('data_hunter_admin_token','1e1f406f57b8f04e7b502948276aef4aab546308094491b7c28e777e9f2aff4f')
+values ('data_hunter_admin_token','3d525f546cb2ab7e4918b58e17345297d070ead559f8602a97c7945b0b4b648e')
 on conflict (name) do update set value_hash=excluded.value_hash, updated_at=now();
 grant usage on schema public to anon;
 grant select on public.bilgiler to anon;
