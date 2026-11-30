@@ -1,5 +1,38 @@
 export type WikiPage = { pageid: number; title: string; extract?: string };
 
+const WIKIPEDIA_API = "https://tr.wikipedia.org/w/api.php";
+const WIKIPEDIA_HEADERS = {
+  "User-Agent": "BebekAIMotoru/1.0 (https://bebek-ai-motoru.vercel.app; educational research project)",
+  "Accept": "application/json",
+};
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, milliseconds));
+}
+
+async function fetchWikipediaJson<T>(params: URLSearchParams, requestLabel: string): Promise<T> {
+  const url = `${WIKIPEDIA_API}?${params.toString()}`;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch(url, {
+      headers: WIKIPEDIA_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(18000),
+    });
+
+    if (response.status === 429 && attempt === 0) {
+      await wait(2000);
+      continue;
+    }
+    if (!response.ok) {
+      throw new Error(`Wikipedia ${requestLabel} başarısız (HTTP ${response.status}).`);
+    }
+    return await response.json() as T;
+  }
+
+  throw new Error(`Wikipedia ${requestLabel} başarısız (HTTP 429; tekrar denemesi de başarısız).`);
+}
+
 function topicTokens(value: string): string[] {
   const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de"]);
   const normalized = value.toLocaleLowerCase("tr-TR").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -22,43 +55,46 @@ function titleRelevance(topic: string, title: string): number {
   return matches.length / wanted.length;
 }
 
-/** Returns only search results whose titles materially overlap the requested curriculum topic. */
+/** Fetches Wikipedia search and page extracts sequentially, with explicit API identification and 429 retry. */
 export async function findRelevantWikipediaPages(topic: string, maxPages = 3): Promise<WikiPage[]> {
-  const headers = {
-    "User-Agent": "BebekAIMotoru/0.7 (curriculum-focused educational research; Turkish Wikipedia API)",
-    "Accept": "application/json",
-  };
   const searchParams = new URLSearchParams({
     action: "query", list: "search", format: "json", srsearch: topic,
     srnamespace: "0", srlimit: "12",
   });
-  const searchResponse = await fetch(`https://tr.wikipedia.org/w/api.php?${searchParams}`, {
-    headers, cache: "no-store", signal: AbortSignal.timeout(18000),
-  });
-  if (!searchResponse.ok) throw new Error(`Wikipedia konu araması başarısız (HTTP ${searchResponse.status}).`);
-  const searchPayload: { query?: { search?: Array<{ pageid: number; title: string }> } } = await searchResponse.json();
+  const searchPayload = await fetchWikipediaJson<{ query?: { search?: Array<{ pageid: number; title: string }> } }>(
+    searchParams,
+    "konu araması",
+  );
+
   const threshold = topicTokens(topic).length <= 1 ? 0.75 : 0.5;
   const relevant = (searchPayload.query?.search ?? [])
     .map(page => ({ ...page, relevance: titleRelevance(topic, page.title) }))
     .filter(page => page.relevance >= threshold)
     .sort((a, b) => b.relevance - a.relevance)
     .slice(0, Math.max(1, Math.min(5, maxPages)));
+
   if (!relevant.length) {
     throw new Error("Konu adıyla yeterince örtüşen Türkçe Wikipedia sayfası bulunamadı; ilgisiz içerik kaydedilmedi.");
   }
 
-  const contentParams = new URLSearchParams({
-    action: "query", format: "json", prop: "extracts", exintro: "0",
-    explaintext: "1", exsectionformat: "plain",
-    pageids: relevant.map(page => page.pageid).join("|"),
-  });
-  const contentResponse = await fetch(`https://tr.wikipedia.org/w/api.php?${contentParams}`, {
-    headers, cache: "no-store", signal: AbortSignal.timeout(18000),
-  });
-  if (!contentResponse.ok) throw new Error(`Wikipedia içerik isteği başarısız (HTTP ${contentResponse.status}).`);
-  const contentPayload: { query?: { pages?: Record<string, WikiPage> } } = await contentResponse.json();
-  const pageMap = contentPayload.query?.pages ?? {};
-  return relevant.map(result => pageMap[String(result.pageid)]).filter((page): page is WikiPage => Boolean(page));
+  const pages: WikiPage[] = [];
+  for (let index = 0; index < relevant.length; index += 1) {
+    // Keep at least 500 ms between successful API calls; never request page extracts in parallel.
+    await wait(500);
+    const contentParams = new URLSearchParams({
+      action: "query", format: "json", prop: "extracts", exintro: "0",
+      explaintext: "1", exsectionformat: "plain",
+      pageids: String(relevant[index].pageid),
+    });
+    const payload = await fetchWikipediaJson<{ query?: { pages?: Record<string, WikiPage> } }>(
+      contentParams,
+      `sayfa içeriği (${relevant[index].title})`,
+    );
+    const page = payload.query?.pages?.[String(relevant[index].pageid)];
+    if (page) pages.push(page);
+  }
+
+  return pages;
 }
 
 export function cleanWikipediaText(value: string): string {
