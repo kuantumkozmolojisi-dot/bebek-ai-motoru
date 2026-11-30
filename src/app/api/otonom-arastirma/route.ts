@@ -104,8 +104,9 @@ export async function POST(request:Request){
         const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,enabled:true,batch_size:1});
         if(error) throw error;
       }
-      const results=await runResearchBatch(token,1);
-      if(!wasEnabled) await client.rpc("autonomous_research_set_settings",{admin_token:token,enabled:false,batch_size:1});
+      let results;
+      try{results=await runResearchBatch(token,1);}
+      finally{if(!wasEnabled) await client.rpc("autonomous_research_set_settings",{admin_token:token,enabled:false,batch_size:1});}
       return NextResponse.json({results,dashboard:await dashboard(token)});
     }
     if(action==="logout"){
