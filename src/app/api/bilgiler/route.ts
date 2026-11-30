@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireAdmin } from "@/lib/auth/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,13 +33,15 @@ export async function GET() {
 
 export async function DELETE(request: Request) {
   try {
-    const { id, adminToken } = await request.json();
-    if (typeof id !== "string" || typeof adminToken !== "string") {
+    const access = await requireAdmin();
+    if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
+    const { id } = await request.json();
+    if (typeof id !== "string" || id.length > 100) {
       return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
     }
     const supabase = db();
-    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: adminToken });
-    if (error || !data) return NextResponse.json({ error: "Kayıt silinemedi. Yönetici anahtarını kontrol et." }, { status: 403 });
+    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: access.adminToken });
+    if (error || !data) return NextResponse.json({ error: "Kayıt silinemedi veya yetki doğrulanamadı." }, { status: 403 });
     return NextResponse.json({ deleted: true });
   } catch (error) {
     console.error("Knowledge deletion failed:", error);
