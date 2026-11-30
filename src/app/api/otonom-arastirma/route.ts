@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { runResearchBatch } from "@/lib/research/worker";
+import { requireAdmin } from "@/lib/auth/admin";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-const COOKIE="bebek_ai_admin";
-const COOKIE_OPTIONS={httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict" as const,path:"/api/otonom-arastirma",maxAge:60*60*8};
 
 function db(){
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -14,7 +12,6 @@ function db(){
   if(!url||!key) throw new Error("Supabase ortam ayarları eksik.");
   return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
 }
-async function getToken(){return (await cookies()).get(COOKIE)?.value??"";}
 async function dashboard(token:string){
   const {data,error}=await db().rpc("autonomous_research_dashboard",{admin_token:token});
   if(error) throw new Error("Yönetici doğrulaması başarısız veya araştırma paneli henüz hazır değil.");
@@ -61,27 +58,18 @@ const starterTopics=[
 ];
 
 export async function GET(){
-  const token=await getToken();
-  if(!token) return NextResponse.json({error:"Oturum açılmalı."},{status:401});
-  try{return NextResponse.json(await dashboard(token));}
+  const access=await requireAdmin();
+  if(!access.ok) return NextResponse.json({error:access.message},{status:access.status});
+  try{return NextResponse.json(await dashboard(access.adminToken));}
   catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Panel yüklenemedi."},{status:403});}
 }
 
 export async function POST(request:Request){
+  const access=await requireAdmin();
+  if(!access.ok) return NextResponse.json({error:access.message},{status:access.status});
+  const token=access.adminToken;
   const body=await request.json().catch(()=>null);
   const action=body?.action;
-  if(action==="auth"){
-    const token=typeof body?.adminToken==="string"?body.adminToken:"";
-    if(!token) return NextResponse.json({error:"Yönetici anahtarı gerekli."},{status:400});
-    try{
-      const data=await dashboard(token);
-      const response=NextResponse.json({ok:true,dashboard:data});
-      response.cookies.set(COOKIE,token,COOKIE_OPTIONS);
-      return response;
-    }catch{return NextResponse.json({error:"Yönetici anahtarı doğrulanamadı."},{status:403});}
-  }
-  const token=await getToken();
-  if(!token) return NextResponse.json({error:"Oturum süresi dolmuş. Yeniden giriş yap."},{status:401});
   try{
     const client=db();
     if(action==="seed"||action==="enqueue"){
@@ -108,11 +96,6 @@ export async function POST(request:Request){
       try{results=await runResearchBatch(token,1);}
       finally{if(!wasEnabled) await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:false,p_batch_size:1});}
       return NextResponse.json({results,dashboard:await dashboard(token)});
-    }
-    if(action==="logout"){
-      const response=NextResponse.json({ok:true});
-      response.cookies.set(COOKIE,"",{...COOKIE_OPTIONS,maxAge:0});
-      return response;
     }
     return NextResponse.json({error:"Bilinmeyen işlem."},{status:400});
   }catch(error){
