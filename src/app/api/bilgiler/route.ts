@@ -15,7 +15,7 @@ export async function GET() {
   try {
     const supabase = db();
     const [{ data, error }, { count, error: countError }] = await Promise.all([
-      supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,created_at").order("created_at", { ascending: false }).limit(40),
+      supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,konu,created_at").order("created_at", { ascending: false }).limit(40),
       supabase.from("bilgiler").select("id", { count: "exact", head: true }),
     ]);
     if (error || countError) throw error ?? countError;
