@@ -16,15 +16,26 @@ export async function GET() {
   try {
     const supabase = db();
     const [{ data, error }, { count, error: countError }] = await Promise.all([
-      supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,konu,created_at").order("created_at", { ascending: false }).limit(40),
+      supabase.from("bilgiler")
+        .select("id,baslik,icerik,kaynak_url,konu,created_at,topic_id,topics!bilgiler_topic_id_fkey(category,topic)")
+        .order("created_at", { ascending: false })
+        .limit(500),
       supabase.from("bilgiler").select("id", { count: "exact", head: true }),
     ]);
     if (error || countError) throw error ?? countError;
-    const items = (data ?? []).map((row) => ({
-      ...row,
+    const items = (data ?? []).map((row: any) => ({
+      id: row.id,
+      baslik: row.baslik,
+      icerik: row.icerik,
+      kaynak_url: row.kaynak_url,
+      konu: row.konu,
+      created_at: row.created_at,
+      topic_id: row.topic_id,
+      kategori: row.topics?.category ?? null,
+      topic_name: row.topics?.topic ?? row.konu ?? "Diğer kayıtlar",
       ozet: row.icerik.length > 260 ? `${row.icerik.slice(0, 257).trimEnd()}…` : row.icerik,
     }));
-    return NextResponse.json({ total: count ?? 0, items });
+    return NextResponse.json({ total: count ?? 0, items, has_more: (count ?? 0) > items.length });
   } catch (error) {
     console.error("Knowledge listing failed:", error);
     return NextResponse.json({ error: "Bilgi havuzu şu anda yüklenemedi." }, { status: 500 });
