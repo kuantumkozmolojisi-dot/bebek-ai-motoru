@@ -99,9 +99,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const wikiData = await response.json();
-    const pages: WikiPage[] = Object.values(wikiData.query?.pages ?? {})
-      .filter((page): page is WikiPage => Boolean(page && typeof page.title === "string"))
+    const wikiData: { query?: { pages?: Record<string, WikiPage> } } = await response.json();
+    const pages = Object.values(wikiData.query?.pages ?? {})
+      .filter((page) => Boolean(page && typeof page.title === "string"))
       .sort((a, b) => a.pageid - b.pageid);
 
     if (!pages.length) {
