@@ -5,6 +5,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 type CrawlResult = { saved:number; skipped:number; scannedPages:number; preparedChunks:number; keyword:string; source:string; attribution:string };
 type KnowledgeItem = { id:string; baslik:string; icerik:string; ozet:string; kaynak_url:string|null; konu?:string|null; created_at:string };
 type ChatResult = { answer:string; sources:Array<{title:string;url:string|null}>; method?:string; matchedSentences?:number };
+type ResearchJob = { id:string; konu:string; kategori:string; durum:"pending"|"running"|"completed"|"failed"; deneme_sayisi:number; taranan_sayfa:number; kaydedilen_parca:number; son_hata:string|null; created_at:string };
+type ResearchDashboard = { settings:{enabled:boolean;batch_size:number;last_run_at:string|null}; stats:{total:number;pending:number;running:number;completed:number;failed:number}; jobs:ResearchJob[] };
 
 
 type KnowledgeTopicGroup = { label: string; items: KnowledgeItem[] };
@@ -37,6 +39,14 @@ export default function Home() {
   const [chatLoading,setChatLoading]=useState(false);
   const [chat,setChat]=useState<ChatResult|null>(null);
   const [chatError,setChatError]=useState("");
+  const [researchAdminToken,setResearchAdminToken]=useState("");
+  const [researchLoggedIn,setResearchLoggedIn]=useState(false);
+  const [researchDashboard,setResearchDashboard]=useState<ResearchDashboard|null>(null);
+  const [researchTopic,setResearchTopic]=useState("");
+  const [researchCategory,setResearchCategory]=useState("Biyoloji");
+  const [researchBusy,setResearchBusy]=useState(false);
+  const [researchError,setResearchError]=useState("");
+  const [researchNotice,setResearchNotice]=useState("");
 
   const refreshKnowledge=useCallback(async()=>{
     setListLoading(true); setListError("");
@@ -49,6 +59,42 @@ export default function Home() {
     finally{setListLoading(false);}
   },[]);
   useEffect(()=>{void refreshKnowledge();},[refreshKnowledge]);
+  async function handleResearchAuth(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setResearchBusy(true);setResearchError("");setResearchNotice("");
+    try{
+      const response=await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"auth",adminToken:researchAdminToken})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"Yönetici girişi başarısız.");
+      setResearchDashboard(data.dashboard as ResearchDashboard);setResearchLoggedIn(true);setResearchAdminToken("");setResearchNotice("Araştırma paneline güvenli giriş yapıldı.");
+    }catch(err){setResearchError(err instanceof Error?err.message:"Giriş yapılamadı.");}
+    finally{setResearchBusy(false);}
+  }
+  async function researchAction(action:string,extra:Record<string,unknown>={}){
+    setResearchBusy(true);setResearchError("");setResearchNotice("");
+    try{
+      const response=await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...extra})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"Araştırma işlemi başarısız.");
+      if(data.dashboard) setResearchDashboard(data.dashboard as ResearchDashboard);
+      if(action==="seed") setResearchNotice(`${data.added??0} yeni konu araştırma kuyruğuna eklendi.`);
+      else if(action==="enqueue") {setResearchTopic("");setResearchNotice(`${data.added??0} konu kuyruğa eklendi.`);}
+      else if(action==="run") setResearchNotice("Araştırma turu tamamlandı. Sonuçlar ve kayıt sayıları yenilendi.");
+      else if(action==="settings") setResearchNotice(extra.enabled?"Otomatik araştırma açıldı.":"Otomatik araştırma durduruldu.");
+    }catch(err){setResearchError(err instanceof Error?err.message:"İşlem tamamlanamadı.");}
+    finally{setResearchBusy(false);}
+  }
+  async function refreshResearch(){
+    setResearchBusy(true);setResearchError("");
+    try{
+      const response=await fetch("/api/otonom-arastirma",{cache:"no-store"});
+      const data=await response.json();if(!response.ok) throw new Error(data.error??"Araştırma durumu alınamadı.");
+      setResearchDashboard(data as ResearchDashboard);setResearchLoggedIn(true);
+    }catch(err){setResearchError(err instanceof Error?err.message:"Panel yenilenemedi.");}
+    finally{setResearchBusy(false);}
+  }
+  async function logoutResearch(){
+    await fetch("/api/otonom-arastirma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
+    setResearchLoggedIn(false);setResearchDashboard(null);setResearchNotice("Araştırma panelinden çıkış yapıldı.");
+  }
+
   const filteredItems=items.filter(item=>`${item.baslik} ${item.icerik} ${item.konu??""}`.toLocaleLowerCase("tr-TR").includes(knowledgeFilter.toLocaleLowerCase("tr-TR")));
   const groupedItems=groupKnowledge(filteredItems);
 
@@ -103,6 +149,43 @@ export default function Home() {
         {loading&&<p className="mt-3 text-sm text-slate-400">Wikipedia aranıyor, metinler temizleniyor ve kaydediliyor…</p>}
         {error&&<p role="alert" className="mt-3 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
         {result&&<div role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100"><p className="font-semibold">“{result.keyword}” taraması tamamlandı.</p><p className="mt-1">{result.scannedPages} sayfa incelendi · {result.preparedChunks} parça hazırlandı · {result.saved} yeni kayıt eklendi · {result.skipped} tekrar kayıt atlandı.</p><p className="mt-2 text-xs text-emerald-200/70">{result.attribution}</p></div>}
+      </section>
+
+      <section className="rounded-3xl border border-cyan-400/20 bg-cyan-400/[.045] p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-[.2em] text-cyan-300">Modül 03 · Otonom sistem</p><h2 className="mt-2 text-2xl font-bold">Kendi Kendine Araştırma</h2></div>
+          <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 text-xs text-cyan-100">Kontrollü araştırma kuyruğu</span>
+        </div>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Bebek AI konu listesini sırayla işler, Türkçe Wikipedia'dan metin toplar, mevcut tekrar korumasından geçirir ve ana bilgi havuzuna kaydeder. Her kayıt kaynak bağlantısıyla saklanır; otomatik toplanan içerik ayrıca editoryal inceleme gerektirir.</p>
+        {!researchLoggedIn?<form onSubmit={handleResearchAuth} className="mt-5 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
+          <label htmlFor="research-admin-token" className="mb-2 block text-sm font-medium text-slate-200">Yönetici anahtarı</label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input id="research-admin-token" type="password" autoComplete="current-password" value={researchAdminToken} onChange={e=>setResearchAdminToken(e.target.value)} required placeholder="Araştırma paneli için yönetici anahtarı" className="min-h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-900 px-4 text-base text-white outline-none placeholder:text-slate-500 focus:border-cyan-400"/>
+            <button disabled={researchBusy} className="min-h-12 rounded-xl bg-cyan-600 px-6 font-semibold text-white hover:bg-cyan-500 disabled:opacity-60">{researchBusy?"Doğrulanıyor…":"Yönetici girişi"}</button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Anahtar tarayıcı depolamasına yazılmaz; yalnızca 8 saatlik HttpOnly oturum çerezi kullanılır.</p>
+        </form>:<div className="mt-5 space-y-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {[["Kuyruk",researchDashboard?.stats.total??0],["Bekliyor",researchDashboard?.stats.pending??0],["İşleniyor",researchDashboard?.stats.running??0],["Tamamlandı",researchDashboard?.stats.completed??0],["Hata",researchDashboard?.stats.failed??0]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-white/[.08] bg-slate-950/55 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold tabular-nums text-slate-100">{value}</p></div>)}
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-slate-950/45 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-slate-100">Otomatik çalışma</p><p className="mt-1 text-xs text-slate-500">Açık olduğunda zamanlanmış görev kuyruğu işlemeye devam eder.</p></div><span className={researchDashboard?.settings.enabled?"rounded-full bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200":"rounded-full bg-slate-700/60 px-3 py-1 text-xs text-slate-300"}>{researchDashboard?.settings.enabled?"Etkin":"Durduruldu"}</span></div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button type="button" disabled={researchBusy} onClick={()=>void researchAction("settings",{enabled:!researchDashboard?.settings.enabled,batchSize:researchDashboard?.settings.batch_size??1})} className="min-h-11 rounded-xl bg-cyan-600 px-4 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{researchDashboard?.settings.enabled?"Otomatik araştırmayı durdur":"Otomatik araştırmayı başlat"}</button>
+              <button type="button" disabled={researchBusy} onClick={()=>void researchAction("run")} className="min-h-11 rounded-xl border border-cyan-300/25 px-4 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 disabled:opacity-50">Şimdi bir konu araştır</button>
+              <button type="button" disabled={researchBusy} onClick={()=>void refreshResearch()} className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 hover:bg-white/5 disabled:opacity-50">Durumu yenile</button>
+              <button type="button" onClick={()=>void logoutResearch()} className="ml-auto min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-400 hover:bg-white/5">Çıkış</button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>Her otomatik turda:</span><select aria-label="Tur başına konu sayısı" value={researchDashboard?.settings.batch_size??1} onChange={e=>void researchAction("settings",{enabled:Boolean(researchDashboard?.settings.enabled),batchSize:Number(e.target.value)})} className="min-h-9 rounded-lg border border-white/10 bg-slate-900 px-2 text-slate-200"><option value={1}>1 konu</option><option value={2}>2 konu</option><option value={3}>3 konu</option></select><span>· Canlıya onay verildiğinde günlük zamanlanmış görev 06.00 Türkiye saatinde çalışır.</span></div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-white/10 bg-slate-950/45 p-4"><h3 className="font-semibold text-slate-100">Müfredat konularını ekle</h3><p className="mt-1 text-xs leading-5 text-slate-500">TYT Biyoloji, Tarih ve Edebiyat için başlangıç konu listesi. Kuyruktaki aynı konu yeniden eklenmez.</p><button type="button" disabled={researchBusy} onClick={()=>void researchAction("seed")} className="mt-4 min-h-11 w-full rounded-xl border border-cyan-300/25 px-4 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 disabled:opacity-50">Başlangıç müfredatını kuyruğa ekle</button></div>
+            <form onSubmit={e=>{e.preventDefault();void researchAction("enqueue",{konu:researchTopic,kategori:researchCategory});}} className="rounded-2xl border border-white/10 bg-slate-950/45 p-4"><h3 className="font-semibold text-slate-100">Yeni araştırma konusu</h3><label htmlFor="research-topic" className="mt-2 block text-xs text-slate-400">Konu adı</label><input id="research-topic" value={researchTopic} onChange={e=>setResearchTopic(e.target.value)} minLength={2} maxLength={120} required placeholder="Örn. Hücre bölünmeleri" className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-white outline-none focus:border-cyan-400"/><label htmlFor="research-category" className="mt-3 block text-xs text-slate-400">Kategori</label><select id="research-category" value={researchCategory} onChange={e=>setResearchCategory(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-white"><option>Biyoloji</option><option>Tarih</option><option>Edebiyat</option><option>Genel Bilgiler</option></select><button disabled={researchBusy} className="mt-3 min-h-11 w-full rounded-xl bg-slate-700 px-4 text-sm font-semibold text-white hover:bg-slate-600 disabled:opacity-50">Kuyruğa ekle</button></form>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-slate-950/45 p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-slate-100">Araştırma kuyruğu</h3><span className="text-xs text-slate-500">Son 60 görev</span></div>{!researchDashboard?.jobs?.length?<p className="py-6 text-center text-sm text-slate-500">Kuyruk boş. Müfredat listesini ekleyerek başlayabilirsin.</p>:<div className="mt-3 divide-y divide-white/[.06]">{researchDashboard.jobs.slice(0,20).map(job=><div key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0"><p className="truncate text-sm text-slate-200">{job.konu}</p><p className="mt-1 text-xs text-slate-500">{job.kategori} · {job.deneme_sayisi} deneme · {job.kaydedilen_parca} yeni kayıt</p>{job.son_hata&&<p className="mt-1 text-xs text-rose-300">{job.son_hata}</p>}</div><span className={job.durum==="completed"?"rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs text-emerald-200":job.durum==="running"?"rounded-full bg-cyan-400/10 px-2.5 py-1 text-xs text-cyan-200":job.durum==="failed"?"rounded-full bg-rose-400/10 px-2.5 py-1 text-xs text-rose-200":"rounded-full bg-slate-700/70 px-2.5 py-1 text-xs text-slate-300"}>{job.durum==="completed"?"Tamamlandı":job.durum==="running"?"Araştırılıyor":job.durum==="failed"?"Hata":"Bekliyor"}</span></div>)}</div>}</div>
+        </div>}
+        {researchError&&<p role="alert" className="mt-3 rounded-xl bg-red-400/10 p-3 text-sm text-red-200">{researchError}</p>}
+        {researchNotice&&<p role="status" className="mt-3 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-100">{researchNotice}</p>}
       </section>
 
       <section className="rounded-3xl border border-white/10 bg-white/[.035] p-5 sm:p-7">
