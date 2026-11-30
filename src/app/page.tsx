@@ -160,7 +160,7 @@ export default function Home() {
           <div><p className="text-xs font-semibold uppercase tracking-[.2em] text-cyan-300">Modül 03 · Otonom sistem</p><h2 className="mt-2 text-2xl font-bold">Kendi Kendine Araştırma</h2></div>
           <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 text-xs text-cyan-100">Kontrollü araştırma kuyruğu</span>
         </div>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Bebek AI konu listesini sırayla işler, Türkçe Wikipedia'dan metin toplar, mevcut tekrar korumasından geçirir ve ana bilgi havuzuna kaydeder. Her kayıt kaynak bağlantısıyla saklanır; otomatik toplanan içerik ayrıca editoryal inceleme gerektirir.</p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Bebek AI konu listesini sırayla işler, Türkçe Wikipedia kaynağından metin toplar, mevcut tekrar korumasından geçirir ve ana bilgi havuzuna kaydeder. Her kayıt kaynak bağlantısıyla saklanır; otomatik toplanan içerik ayrıca editoryal inceleme gerektirir.</p>
         {!researchLoggedIn?<form onSubmit={handleResearchAuth} className="mt-5 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
           <label htmlFor="research-admin-token" className="mb-2 block text-sm font-medium text-slate-200">Yönetici anahtarı</label>
           <div className="flex flex-col gap-3 sm:flex-row">
