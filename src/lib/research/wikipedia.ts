@@ -2,7 +2,7 @@ export type WikiPage = { pageid: number; title: string; extract?: string };
 
 const WIKIPEDIA_API = "https://tr.wikipedia.org/w/api.php";
 const WIKIPEDIA_HEADERS = {
-  "User-Agent": "BebekAIMotoru/1.0 (https://bebek-ai-motoru.vercel.app; educational research project)",
+  "User-Agent": "BebekAIMotoru/1.0 (https://bebek-ai-motoru.vercel.app; iletisim@bebekai.app)",
   "Accept": "application/json",
 };
 
