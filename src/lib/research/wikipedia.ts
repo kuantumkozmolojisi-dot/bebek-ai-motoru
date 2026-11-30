@@ -34,7 +34,7 @@ async function fetchWikipediaJson<T>(params: URLSearchParams, requestLabel: stri
 }
 
 function topicTokens(value: string): string[] {
-  const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de"]);
+  const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de", "bilgi", "bilgisi"]);
   const normalized = value.toLocaleLowerCase("tr-TR").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return normalized.split(/[^a-z0-9]+/).filter(token => token.length > 2 && !stopWords.has(token)).map(token => {
     const suffixes = ["larindan", "lerinden", "larinin", "lerinin", "larina", "lerine", "lari", "leri", "lardan", "lerden", "larda", "lerde", "lar", "ler", "nin", "nın", "nun", "nün", "dan", "den", "tan", "ten", "in", "ın", "un", "ün", "ı", "i", "u", "ü"];
@@ -54,7 +54,7 @@ function countTopicMatches(topic: string, text: string): number {
 }
 
 function searchTerms(topic: string): string[] {
-  const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de"]);
+  const stopWords = new Set(["ve", "ile", "ya", "veya", "icin", "bir", "bu", "da", "de", "bilgi", "bilgisi"]);
   const terms = topic.toLocaleLowerCase("tr-TR")
     .split(/[^\p{L}\p{N}]+/u)
     .map(term => term.trim())
