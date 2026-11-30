@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { discoverWikipediaTopics, runResearchBatch } from "@/lib/research/worker";
+import { runResearchBatch } from "@/lib/research/worker";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
@@ -13,6 +13,6 @@ export async function GET(request:Request){
  const {data,error}=await client.rpc("autonomous_research_dashboard",{admin_token:adminToken});
  if(error)return NextResponse.json({error:"Araştırma paneli doğrulanamadı."},{status:503});
  if(!data?.settings?.enabled)return NextResponse.json({skipped:true,reason:"Otomatik araştırma kapalı."});
- try{const discovery=await discoverWikipediaTopics(adminToken,5);const batchSize=Math.max(1,Math.min(5,Number(data.settings.batch_size)||5));const results=await runResearchBatch(adminToken,batchSize);return NextResponse.json({ok:true,discovery,results});}
+ try{const batchSize=Math.max(1,Math.min(5,Number(data.settings.batch_size)||5));const results=await runResearchBatch(adminToken,batchSize);return NextResponse.json({ok:true,results});}
  catch(error){console.error("Scheduled autonomous research failed:",error);return NextResponse.json({error:error instanceof Error?error.message:"Otomatik araştırma turu başarısız."},{status:500});}
 }
