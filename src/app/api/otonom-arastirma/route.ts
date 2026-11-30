@@ -28,9 +28,9 @@ export async function POST(request:Request){
   }
   if(action==="run"){
    const current=await dashboard(token),wasEnabled=Boolean(current?.settings?.enabled);
-   if(!wasEnabled){const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:true,p_batch_size:5});if(error)throw error;}
+   if(!wasEnabled){const {error}=await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:true,p_batch_size:1});if(error)throw error;}
    let results;
-   try{results=await runResearchBatch(token,5);}
+   try{results=await runResearchBatch(token,1);}
    finally{if(!wasEnabled)await client.rpc("autonomous_research_set_settings",{admin_token:token,p_enabled:false,p_batch_size:1});}
    return NextResponse.json({results,dashboard:await dashboard(token)});
   }
