@@ -220,7 +220,7 @@ export default function Home() {
                 <tr>
                   <th className="w-32 px-3 py-3">Ders Adı</th>
                   <th className="w-44 px-3 py-3">Konu Başlığı</th>
-                  <th className="w-48 px-3 py-3">Kaynak URL'si</th>
+                  <th className="w-48 px-3 py-3">Kaynak URL&apos;si</th>
                   <th className="px-3 py-3">İçeriğin İlk 200 Karakteri</th>
                 </tr>
               </thead>
