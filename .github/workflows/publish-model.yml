@@ -1,0 +1,57 @@
+name: Publish Bebek AI browser model
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - training/publish-model.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  export-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download existing trained checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: bebek-ai-checkpoint
+          run-id: 46696480891
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: training/artifacts
+      - name: Install ONNX export dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxscript
+      - name: Export trained checkpoint
+        working-directory: training
+        run: python export_onnx.py --checkpoint artifacts/checkpoint.pt --output artifacts/model.onnx
+      - name: Publish static model assets for Vercel
+        run: |
+          mkdir -p public/model
+          cp training/artifacts/model.onnx public/model/model.onnx
+          cp training/artifacts/tokenizer.json public/model/tokenizer.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/model/model.onnx public/model/tokenizer.json
+          git commit -m "Publish trained Bebek AI browser model"
+          git push origin HEAD:main
+      - name: Save ONNX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bebek-ai-browser-model
+          path: |
+            training/artifacts/model.onnx
+            training/artifacts/tokenizer.json
+          retention-days: 30
