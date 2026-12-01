@@ -98,7 +98,7 @@ jobs:
         run: |
           ARGS=""
           if [ "$RESUME" = "true" ]; then ARGS="--resume"; fi
-          python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --save-every-steps 25 $ARGS
+          timeout 40m python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --save-every-steps 25 $ARGS
       - name: Örnek metin üret
         working-directory: training
         run: python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye tarihi" --max-new-tokens 80
