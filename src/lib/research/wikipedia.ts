@@ -38,8 +38,14 @@ async function call(params: Record<string, string>): Promise<ApiResponse> {
 
 /** Aranan konuyla gerçekten ilişkili en fazla `max` sayfayı döndürür. */
 export async function searchPages(topic: string, max = 3): Promise<Candidate[]> {
-  const direct = (await call({ titles: topic.replace(/\|/g, " "), redirects: "1" })).query?.pages?.[0];
-  const found = (await call({ list: "search", srsearch: topic, srnamespace: "0", srlimit: "10" })).query?.search ?? [];
+  const lookup = (await call({
+    titles: topic.replace(/\|/g, " "), redirects: "1", prop: "pageprops", ppprop: "disambiguation",
+  })).query?.pages?.[0];
+  // Anlam ayrımı sayfasında kaydedilecek bilgi yoktur; asıl maddeler arama sonuçlarından seçilir.
+  const ambiguous = lookup?.pageprops?.disambiguation !== undefined;
+  const direct = ambiguous ? undefined : lookup;
+  const results = (await call({ list: "search", srsearch: topic, srnamespace: "0", srlimit: "10" })).query?.search ?? [];
+  const found = ambiguous ? results.filter((page) => page.pageid !== lookup?.pageid) : results;
 
   const ranked = found
     .map((page, index) => ({ pageid: page.pageid, title: page.title, score: titleScore(topic, page.title), index }))
@@ -51,13 +57,12 @@ export async function searchPages(topic: string, max = 3): Promise<Candidate[]> 
   ranked.sort((a, b) => b.score - a.score || a.index - b.index);
   if (ranked.length) return ranked.slice(0, max).map(({ pageid, title }) => ({ pageid, title }));
 
-  // Başlıkta eşleşme yoksa: yalnızca ilk arama sonucu, kelimelerin çoğunu içeriyorsa kabul edilir.
-  const first = found[0];
-  if (first) {
-    const wanted = tokens(topic);
-    const text = tokens(`${first.title} ${(first.snippet ?? "").replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " ")}`);
+  // Başlıkta eşleşme yoksa: ilk arama sonucu (anlam ayrımında ilk üçü), kelimelerin çoğunu içeriyorsa kabul edilir.
+  const wanted = tokens(topic);
+  for (const page of found.slice(0, ambiguous ? 3 : 1)) {
+    const text = tokens(`${page.title} ${(page.snippet ?? "").replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " ")}`);
     const cover = wanted.filter((w) => text.some((t) => sameWord(w, t))).length / Math.max(1, wanted.length);
-    if (cover >= 0.6) return [{ pageid: first.pageid, title: first.title }];
+    if (cover >= 0.6) return [{ pageid: page.pageid, title: page.title }];
   }
   throw new Error("Bu konuyla ilişkili Türkçe Vikipedi sayfası bulunamadı; ilgisiz içerik kaydedilmedi.");
 }
