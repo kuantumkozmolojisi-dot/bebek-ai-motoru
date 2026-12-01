@@ -103,13 +103,14 @@ jobs:
         working-directory: training
         run: python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye tarihi" --max-new-tokens 80
       - name: Checkpoint ve tokenizer artifact'ini sakla
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bebek-ai-checkpoint
           path: |
             training/artifacts/checkpoint.pt
             training/artifacts/tokenizer.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   publish-hf:
