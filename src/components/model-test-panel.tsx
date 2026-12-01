@@ -43,7 +43,8 @@ export function ModelTestPanel() {
       const ort = ortRef.current!;
       const promptIds = tokenizer.encode("Soru: " + prompt.trim() + "\nCevap:");
       if (!promptIds.length) throw new Error("Metin tokenlara dönüştürülemedi.");
-      const generated = [...promptIds].slice(-120);
+      const prefix = promptIds.slice(-120);
+      const generated = [...prefix];
       const maxNew = 72;
       for (let i = 0; i < maxNew; i++) {
         const tensor = new ort.Tensor("int64", BigInt64Array.from(generated, (x) => BigInt(x)), [1, generated.length]);
@@ -52,7 +53,6 @@ export function ModelTestPanel() {
         const vocab = logits.length / generated.length;
         const offset = (generated.length - 1) * vocab;
         let best = 0, bestScore = -Infinity;
-        // Greedy decoding is deterministic and makes this early model easier to inspect.
         for (let j = 0; j < vocab; j++) {
           const score = logits[offset + j];
           if (score > bestScore) { bestScore = score; best = j; }
@@ -61,9 +61,9 @@ export function ModelTestPanel() {
         generated.push(best);
         if (generated.length >= 128) break;
       }
-      const completion = tokenizer.decode(generated.slice(promptIds.length)).trim();
+      const completion = tokenizer.decode(generated.slice(prefix.length)).trim();
       setAnswer(completion || "Model bu denemede boş çıktı üretti.");
-      setStatus("Deneysel model çalıştı · " + (generated.length - promptIds.length) + " yeni token");
+      setStatus("Deneysel model çalıştı · " + (generated.length - prefix.length) + " yeni token");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Model çalıştırılamadı.");
       setStatus("Model yükleme/çalıştırma hatası.");
