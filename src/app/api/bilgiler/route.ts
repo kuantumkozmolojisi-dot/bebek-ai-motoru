@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { denyUnlessAdmin } from "@/lib/auth/session";
 import { adminRpc, db } from "@/lib/db";
+import { consumePublicLimit } from "@/lib/public-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +52,10 @@ export async function DELETE(request: Request) {
   const denied = await denyUnlessAdmin();
   if (denied) return denied;
   try {
+    const token = process.env.DATA_HUNTER_ADMIN_TOKEN;
+    if (!token) return NextResponse.json({ error: "Araştırma servisi yapılandırılmamış." }, { status: 503 });
+    const allowed = await consumePublicLimit(request, token, "knowledge_admin_delete", 10, 60);
+    if (!allowed) return NextResponse.json({ error: "Dakikalık yönetim isteği sınırına ulaşıldı." }, { status: 429 });
     const body = await request.json().catch(() => null);
     if (typeof body?.id !== "string" || !UUID.test(body.id)) return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
     const deleted = await adminRpc<boolean>("delete_knowledge_row", { row_id: body.id });
