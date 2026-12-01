@@ -12,7 +12,15 @@ Bu klasör, mevcut Next.js/Supabase uygulamasından bağımsız bir Python eğit
 
 > Bu ilk deneysel modeldir; Claude seviyesinde olması beklenmez. Yaklaşık 1–2 milyon parametreli küçük bir başlangıç modeliyle veri hattını ve eğitim döngüsünü doğrularız. Daha fazla veri ve hesaplama geldikçe model boyutu artırılır.
 
-## 1. Ortam
+## En kolay başlangıç: ücretsiz Google Colab
+
+[**Bebek AI ücretsiz eğitim defterini Colab'da aç**](https://colab.research.google.com/github/kuantumkozmolojisi-dot/bebek-ai-motoru/blob/feat/scratch-model-training-pipeline/training/Bebek_AI_Free_Colab.ipynb)
+
+Colab'da Runtime > Change runtime type bölümünden GPU seçeneği varsa T4 GPU seç. Ücretsiz GPU erişimi ve oturum süresi garanti değildir. Defter, model dosyalarını Google Drive'a kaydeder; Supabase'e sadece okuma yapar.
+
+Colab sol menüsündeki Secrets alanına `SUPABASE_URL` ve `SUPABASE_ANON_KEY` ekle. Service-role key veya admin token kullanma. İsteğe bağlı Hugging Face yüklemesi için `HF_TOKEN` ve `HF_REPO_ID` secret'ları da eklenebilir.
+
+## 1. Yerel ortam (alternatif)
 
 Python 3.10+ önerilir.
 
@@ -35,7 +43,7 @@ SUPABASE_URL=https://PROJECT.supabase.co
 SUPABASE_ANON_KEY=...
 ```
 
-Mevcut veritabanında `bilgiler` tablosu anon kullanıcılar için salt-okunur olduğundan dışa aktarma anon anahtarıyla yapılır. Service-role anahtarı gerekmez ve kullanılmamalıdır.
+Dışa aktarma anon anahtarıyla ve salt-okunur yapılır; service-role anahtarı gerekmez.
 
 ```bash
 python export_supabase.py --output data/wiki.jsonl
@@ -48,6 +56,8 @@ Komut yalnızca Türkçe Wikipedia kaynak URL'si olan satırları okur. Kaynak U
 ```bash
 python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 8000
 ```
+
+Tokenizer yalnızca eğitim bölümündeki belgelerden öğrenir; doğrulama belgeleri dışarıda tutulur.
 
 ## 4. Modeli sıfırdan eğit
 
