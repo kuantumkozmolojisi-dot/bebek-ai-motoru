@@ -10,3 +10,8 @@ dist
 .DS_Store
 *.log
 npm-debug.log*
+
+# Local model-training data and generated weights
+training/data/
+training/artifacts/
+training/checkpoints/
