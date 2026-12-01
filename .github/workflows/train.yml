@@ -30,11 +30,11 @@ concurrency:
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feat/scratch-model-training-pipeline
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -84,13 +84,13 @@ jobs:
                   body=(row.get("text") or row.get("icerik") or "").strip()
                   title=(row.get("title") or row.get("baslik") or "").strip()
                   if body:
-                      out.write(json.dumps({"text":(title+"\n\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\n")
+                      out.write(json.dumps({"text":(title+"\\n\\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\\n")
           PY
           fi
       - name: Yeni tokenizer eğit (resume'da önceki tokenizer korunur)
         if: ${{ inputs.resume_run_id == '' }}
         working-directory: training
-        run: python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 4000
+        run: python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 6000
       - name: Checkpoint'ten devam et veya sıfırdan başlat
         working-directory: training
         env:
@@ -98,7 +98,7 @@ jobs:
         run: |
           ARGS=""
           if [ "$RESUME" = "true" ]; then ARGS="--resume"; fi
-          timeout 40m python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --save-every-steps 25 $ARGS
+          timeout 85m python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --layers 6 --eval-every-steps 25 --save-every-steps 25 $ARGS
       - name: Örnek metin üret
         working-directory: training
         run: python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye tarihi" --max-new-tokens 80
@@ -123,7 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feat/scratch-model-training-pipeline
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
