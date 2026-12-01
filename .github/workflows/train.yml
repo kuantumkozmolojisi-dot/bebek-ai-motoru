@@ -84,7 +84,7 @@ jobs:
                   body=(row.get("text") or row.get("icerik") or "").strip()
                   title=(row.get("title") or row.get("baslik") or "").strip()
                   if body:
-                      out.write(json.dumps({"text":(title+"\\n\\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\\n")
+                      out.write(json.dumps({"text":(title+"\n\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\n")
           PY
           fi
       - name: Yeni tokenizer eğit (resume'da önceki tokenizer korunur)
