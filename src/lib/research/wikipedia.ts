@@ -57,10 +57,27 @@ function isDisambiguation(page?: ApiPage): boolean {
 }
 /** Aranan konuyla ilişkili, normalize başlıkları tekilleştirilmiş maddeleri döndürür. */
 export async function searchPages(topic: string, max = 3): Promise<Candidate[]> {
-  const lookup = (await call({ titles: topic.replace(/\|/g, " "), redirects: "1", prop: "pageprops", ppprop: "disambiguation" })).query?.pages?.[0];
+  let lookup: ApiPage | undefined;
+  let lookupError: unknown;
+  try {
+    lookup = (await call({ titles: topic.replace(/\|/g, " "), redirects: "1", prop: "pageprops", ppprop: "disambiguation" })).query?.pages?.[0];
+  } catch (error) {
+    lookupError = error;
+  }
   const ambiguous = isDisambiguation(lookup);
   const direct = ambiguous ? undefined : lookup;
-  const results = (await call({ list: "search", srsearch: topic, srnamespace: "0", srlimit: "15" })).query?.search ?? [];
+  let results: NonNullable<ApiResponse["query"]>["search"] = [];
+  let searchError: unknown;
+  try {
+    results = (await call({ list: "search", srsearch: topic, srnamespace: "0", srlimit: "15" })).query?.search ?? [];
+  } catch (error) {
+    searchError = error;
+  }
+  if (!direct?.pageid && !results?.length && lookupError && searchError) {
+    throw new Error("Wikipedia arama ve doğrudan madde sorgusu başarısız: " +
+      (lookupError instanceof Error ? lookupError.message : "madde sorgusu hatası") + "; " +
+      (searchError instanceof Error ? searchError.message : "arama hatası"));
+  }
   const found = results.filter((page) => page.pageid !== lookup?.pageid && !/anlam ayrımı/i.test(page.title));
   const ranked = found.map((page, index) => ({ pageid: page.pageid, title: page.title, score: titleScore(topic, page.title), index }))
     .filter((page) => page.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
