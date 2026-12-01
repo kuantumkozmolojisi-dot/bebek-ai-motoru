@@ -5,9 +5,10 @@ import { api, message } from "@/components/api";
 import { ChatPanel } from "@/components/chat-panel";
 import { KnowledgePanel } from "@/components/knowledge-panel";
 import { ResearchPanel } from "@/components/research-panel";
+import { ModelTestPanel } from "@/components/model-test-panel";
 import { card, errorBox, input, primary, secondary } from "@/components/ui";
 
-const TABS = [["arastir", "Araştır"], ["havuz", "Bilgi Havuzu"], ["sohbet", "Sohbet"]] as const;
+const TABS = [["arastir", "Araştır"], ["havuz", "Bilgi Havuzu"], ["sohbet", "Sohbet"], ["model", "GPT Modeli"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 export default function Home() {
@@ -56,17 +57,17 @@ export default function Home() {
       )}
       {error && <p role="alert" className={errorBox}>{error}</p>}
 
-      <nav className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-slate-950/50 p-1">
+      <nav className="grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-slate-950/50 p-1">
         {TABS.map(([id, label]) => (
-          <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)} className={`min-h-11 rounded-lg text-sm font-semibold ${tab === id ? "bg-violet-500 text-white" : "text-slate-300"}`}>{label}</button>
+          <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)} className={`min-h-11 rounded-lg px-1 text-xs font-semibold sm:text-sm ${tab === id ? "bg-violet-500 text-white" : "text-slate-300"}`}>{label}</button>
         ))}
       </nav>
 
-      {/* Paneller açık kalır: sekme değiştirmek süren bir araştırmayı kesmez. */}
       <div hidden={tab !== "arastir"}><ResearchPanel admin={admin} onSaved={saved} /></div>
       <div hidden={tab !== "havuz"}><KnowledgePanel admin={admin} version={version} /></div>
       <div hidden={tab !== "sohbet"}><ChatPanel /></div>
-      <footer className="py-4 text-xs text-slate-600">Bebek AI Motoru · Kaynak: Türkçe Vikipedi (CC BY-SA). Otomatik toplanan içerik kontrol gerektirir.</footer>
+      <div hidden={tab !== "model"}><ModelTestPanel /></div>
+      <footer className="py-4 text-xs text-slate-600">Bebek AI Motoru · Kaynak: Türkçe Vikipedi (CC BY-SA). Deneysel model çıktıları doğruluk garantisi taşımaz.</footer>
     </main>
   );
 }
