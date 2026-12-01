@@ -16,7 +16,7 @@ revoke all on public.autonomous_research_runs from public, anon, authenticated;
 
 create table if not exists public.autonomous_research_run_topics (
   id bigint generated always as identity primary key,
-  run_id uuid not null references public.autonomous_research_runs(id) on delete cascade,
+  run_id uuid references public.autonomous_research_runs(id) on delete cascade,
   job_id uuid not null references public.autonomous_research_jobs(id) on delete cascade,
   topic text not null,
   status text not null check (status in ('completed','skipped','failed')),
