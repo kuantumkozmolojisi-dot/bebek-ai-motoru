@@ -66,7 +66,7 @@ export async function searchPages(topic: string, max = 3): Promise<Candidate[]> 
   }
   const ambiguous = isDisambiguation(lookup);
   const direct = ambiguous ? undefined : lookup;
-  let results: NonNullable<ApiResponse["query"]>["search"] = [];
+  let results: Array<{ pageid: number; title: string; snippet?: string }> = [];
   let searchError: unknown;
   try {
     results = (await call({ list: "search", srsearch: topic, srnamespace: "0", srlimit: "15" })).query?.search ?? [];
