@@ -1,0 +1,75 @@
+# Bebek AI — sıfırdan model eğitim hattı
+
+Bu klasör, mevcut Next.js/Supabase uygulamasından bağımsız bir Python eğitim hattıdır. Mevcut Wikipedia araştırma motoruna, sohbet API'sine veya Supabase şemasına dokunmaz.
+
+## İlk hedef
+
+- Türkçe Wikipedia kayıtlarını Supabase'den salt-okunur şekilde JSONL olarak dışa aktar.
+- Belge bazında train/validation ayrımı yap.
+- Kendi Byte-Pair Encoding (BPE) tokenizer'ımızı eğit.
+- Rastgele başlatılmış küçük decoder-only Transformer'ı PyTorch ile sıfırdan eğit.
+- Ağırlıkları ve tokenizer'ı yerel olarak kaydet.
+
+> Bu ilk deneysel modeldir; Claude seviyesinde olması beklenmez. Yaklaşık 1–2 milyon parametreli küçük bir başlangıç modeliyle veri hattını ve eğitim döngüsünü doğrularız. Daha fazla veri ve hesaplama geldikçe model boyutu artırılır.
+
+## 1. Ortam
+
+Python 3.10+ önerilir.
+
+```bash
+cd training
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+PyTorch kurulumu cihazına uygun CPU/CUDA sürümüyle yapılmalıdır: https://pytorch.org/get-started/locally/
+
+## 2. Supabase verisini dışa aktar
+
+Proje kökünde veya `training/.env` içinde şu değerleri tanımla:
+
+```env
+SUPABASE_URL=https://PROJECT.supabase.co
+SUPABASE_ANON_KEY=...
+```
+
+Mevcut veritabanında `bilgiler` tablosu anon kullanıcılar için salt-okunur olduğundan dışa aktarma anon anahtarıyla yapılır. Service-role anahtarı gerekmez ve kullanılmamalıdır.
+
+```bash
+python export_supabase.py --output data/wiki.jsonl
+```
+
+Komut yalnızca Türkçe Wikipedia kaynak URL'si olan satırları okur. Kaynak URL'si, kaynak adı, konu ve metadata atıf için JSONL'de korunur. Kayıtlar silinmez veya güncellenmez.
+
+## 3. Kendi tokenizer'ımız
+
+```bash
+python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 8000
+```
+
+## 4. Modeli sıfırdan eğit
+
+```bash
+python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 3
+```
+
+GPU varsa otomatik kullanılır; yoksa CPU'da küçük deneme yapılır. Ücretsiz GPU oturumları kesilebilir; checkpoint dosyasını güvenli biçimde sakla.
+
+## 5. Metin üret
+
+```bash
+python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye'nin tarihi"
+```
+
+## Veri ve lisans notu
+
+Wikipedia içeriği CC BY-SA lisans koşullarına tabidir. Kaynak URL'si ve atıf metaverisi eğitim dışa aktarımında korunur. Model ağırlıklarının dağıtımından önce lisans yükümlülükleri ayrıca değerlendirilmelidir.
+
+## Güvenlik
+
+- Gerçek anahtarları Git'e ekleme.
+- Supabase service-role key, admin token veya yönetici şifresi kullanma.
+- Eğitim çıktıları, veri dosyaları ve checkpoint'ler depoya commit edilmemelidir.
+- Bu hat eğitim deneyi içindir; Vercel üzerinde model eğitimi veya inference çalıştırmaz.
