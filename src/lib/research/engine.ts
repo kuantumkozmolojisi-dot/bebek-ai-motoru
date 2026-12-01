@@ -42,10 +42,9 @@ async function recordTopic(runId: string | undefined, job: Job, result: Research
     quality_status: result.qualityStatus ?? null,
   };
   console.info(JSON.stringify(log));
-  if (!runId) return;
   try {
     await adminRpc("research_record_topic_result", {
-      p_run_id: runId,
+      p_run_id: runId ?? null,
       p_job_id: job.id,
       p_topic: job.konu,
       p_status: result.status,
