@@ -1,0 +1,1 @@
+One-time training kickoff: use the public Supabase anon key and existing RLS read-only policy. Train from the verified public knowledge dataset. The model settings are defined in .github/workflows/train.yml.
