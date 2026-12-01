@@ -63,6 +63,23 @@ GPU varsa otomatik kullanılır; yoksa CPU'da küçük deneme yapılır. Ücrets
 python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye'nin tarihi"
 ```
 
+## 6. Hugging Face Hub'a model dosyalarını yükle (isteğe bağlı)
+
+Bu işlem **Inference API kullanmaz**. Kendi eğittiğimiz ağırlık ve tokenizer dosyalarını model deposunda saklar.
+
+```env
+HF_TOKEN=hf_...
+HF_REPO_ID=kullanici-adi/bebek-ai-v0
+```
+
+Önce özel (private) depo olarak yükle:
+
+```bash
+python upload_hf.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json
+```
+
+Yalnızca özellikle herkese açmak istersen `--public` ekle. Tokenı asla Git'e veya sohbete koyma.
+
 ## Veri ve lisans notu
 
 Wikipedia içeriği CC BY-SA lisans koşullarına tabidir. Kaynak URL'si ve atıf metaverisi eğitim dışa aktarımında korunur. Model ağırlıklarının dağıtımından önce lisans yükümlülükleri ayrıca değerlendirilmelidir.
