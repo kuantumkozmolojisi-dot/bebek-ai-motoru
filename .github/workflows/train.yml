@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - training/start-training.txt
+      - training/export_onnx.py
   workflow_dispatch:
     inputs:
       data_source:
@@ -15,7 +16,7 @@ on:
         default: supabase
         required: true
       resume_run_id:
-        description: Önceki çalışmanın Run ID değeri (boşsa sıfırdan başlar)
+        description: Önceki checkpoint artifact'inin Run ID değeri (boşsa sıfırdan başlar)
         type: string
         required: false
       publish_hf:
@@ -25,7 +26,7 @@ on:
         required: false
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -50,8 +51,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r training/requirements.txt
+          python -m pip install onnx onnxscript
       - name: Çıktı klasörlerini hazırla
-        run: mkdir -p training/data training/artifacts
+        run: mkdir -p training/data training/artifacts public/model
       - name: Önceki checkpoint artifact'ini indir
         if: ${{ inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
@@ -64,9 +66,8 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.data_source == 'supabase' }}
         working-directory: training
         env:
-          # Public anon key only; database RLS restricts this job to read-only knowledge access.
           SUPABASE_URL: https://hbvxlejpjcldstyhxtad.supabase.co
-          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhidnhsZWpwamNsZHN0eWh4dGFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNjYyNDQsImV4cCI6MjExMTY0MjI0NH0.WDU1bQb3VY2rw_gJkuhL-byQVoQ9wGlY4xtB30dYbN8
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: python export_supabase.py --output data/wiki.jsonl --fallback data/wiki.csv
       - name: Yerel JSONL/CSV dosyasını kullan
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.data_source == 'local' }}
@@ -90,10 +91,10 @@ jobs:
                   body=(row.get("text") or row.get("icerik") or "").strip()
                   title=(row.get("title") or row.get("baslik") or "").strip()
                   if body:
-                      out.write(json.dumps({"text":(title+"\n\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\n")
+                      out.write(json.dumps({"text":(title+"\\n\\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\\n")
           PY
           fi
-      - name: Yeni tokenizer eğit (resume'da önceki tokenizer korunur)
+      - name: Yeni tokenizer eğit
         if: ${{ inputs.resume_run_id == '' }}
         working-directory: training
         run: python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 6000
@@ -105,16 +106,31 @@ jobs:
           ARGS=""
           if [ "$RESUME" = "true" ]; then ARGS="--resume"; fi
           timeout 85m python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --layers 6 --eval-every-steps 25 --save-every-steps 25 $ARGS
+      - name: ONNX modelini dışa aktar
+        working-directory: training
+        run: python export_onnx.py --checkpoint artifacts/checkpoint.pt --output artifacts/model.onnx
+      - name: Model dosyalarını Vercel'in sunacağı statik alana kopyala
+        run: |
+          cp training/artifacts/model.onnx public/model/model.onnx
+          cp training/artifacts/tokenizer.json public/model/tokenizer.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/model/model.onnx public/model/tokenizer.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Bebek AI browser inference assets"
+            git push origin HEAD:main
+          fi
       - name: Örnek metin üret
         working-directory: training
         run: python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye tarihi" --max-new-tokens 80
-      - name: Checkpoint ve tokenizer artifact'ini sakla
+      - name: Checkpoint, ONNX ve tokenizer artifact'lerini sakla
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bebek-ai-checkpoint
           path: |
             training/artifacts/checkpoint.pt
+            training/artifacts/model.onnx
             training/artifacts/tokenizer.json
           if-no-files-found: warn
           retention-days: 14
