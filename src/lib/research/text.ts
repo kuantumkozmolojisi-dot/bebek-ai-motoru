@@ -5,7 +5,7 @@ const NUMBERS: Record<string, string> = { i: "1", ii: "2", iii: "3", birinci: "1
 export function fold(value: string): string {
   return value.normalize("NFKD").toLocaleLowerCase("tr-TR").replace(/ı/g, "i").replace(/\p{M}/gu, "").normalize("NFC");
 }
-export function normalizeTopicKey(value: string): string { return fold(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => NUMBERS[word] ?? word).join("-"); }
+export function normalizeTopicKey(value: string): string { return tokens(value).join("-"); }
 export function tokens(value: string): string[] {
   return fold(value).split(/[^\p{L}\p{N}]+/u).map((word) => NUMBERS[word] ?? word)
     .filter((word) => (word.length > 1 || /^\d$/u.test(word)) && !STOP.has(word));
