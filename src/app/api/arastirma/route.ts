@@ -3,7 +3,7 @@ import { denyUnlessAdmin } from "@/lib/auth/session";
 import { adminRpc } from "@/lib/db";
 import { consumePublicLimit } from "@/lib/public-rate-limit";
 import { CATEGORIES } from "@/lib/research/classify";
-import { dashboard, fillQueue, Job, processJob, runNext } from "@/lib/research/engine";
+import { dashboard, fillQueue, Job, processJob, runAutonomous, runNext } from "@/lib/research/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,6 +60,11 @@ export async function POST(request: Request) {
       const claim = await adminRpc<Claim>("research_request", { p_konu: konu, p_kategori: kategori, p_force: body?.force === true });
       if (claim.status !== "claimed") return NextResponse.json({ claim });
       return NextResponse.json({ result: await processJob(claim.job) });
+    }
+    if (action === "tur") {
+      const count = Math.max(1, Math.min(10, Number(body?.count) || 5));
+      const outcome = await runAutonomous(count, Date.now() + 90_000);
+      return NextResponse.json(outcome, { status: outcome.busy ? 409 : 200 });
     }
     if (action === "hazirla") {
       const count = Math.max(1, Math.min(10, Number(body?.count) || 10));
