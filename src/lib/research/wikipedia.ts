@@ -1,4 +1,4 @@
-import { normalizeTopicKey, titleScore, tokens, sameWord } from "./text";
+import { normalizeTopicKey, titleScore, tokens, sameWord, sameTopic } from "./text";
 export type WikiPage = { pageid: number; title: string; extract: string; categories: string[]; fetchedAt: string };
 export type Candidate = { pageid: number; title: string };
 const API = "https://tr.wikipedia.org/w/api.php";
@@ -68,7 +68,7 @@ export async function searchPages(topic: string, max = 3): Promise<Candidate[]> 
   const unique = new Map<string, Candidate>();
   for (const page of ranked) {
     const key = normalizeTopicKey(page.title);
-    if (key && !unique.has(key)) unique.set(key, { pageid: page.pageid, title: page.title });
+    if (key && !unique.has(key) && ![...unique.values()].some((item) => sameTopic(item.title, page.title))) unique.set(key, { pageid: page.pageid, title: page.title });
   }
   if (unique.size) return [...unique.values()].slice(0, max);
   const wanted = tokens(topic);
