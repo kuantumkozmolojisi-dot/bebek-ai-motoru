@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkPassword, createSession, isAdmin, isConfigured, SESSION_COOKIE, SESSION_SECONDS } from "@/lib/auth/session";
+import { checkPassword, createSession, isAdmin, isAuthDisabled, isConfigured, SESSION_COOKIE, SESSION_SECONDS } from "@/lib/auth/session";
 import { consumePublicLimit } from "@/lib/public-rate-limit";
 
 export const runtime = "nodejs";
@@ -8,11 +8,14 @@ export const dynamic = "force-dynamic";
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict" as const, path: "/" };
 
 export async function GET() {
-  return NextResponse.json({ admin: await isAdmin(), configured: isConfigured() });
+  const authDisabled = isAuthDisabled();
+  return NextResponse.json({ admin: await isAdmin(), configured: isConfigured(), authDisabled });
 }
 
 export async function POST(request: Request) {
   try {
+    if (isAuthDisabled()) return NextResponse.json({ admin: true, authDisabled: true });
+
     const token = process.env.DATA_HUNTER_ADMIN_TOKEN;
     if (!token || !isConfigured()) return NextResponse.json({ error: "Yönetici girişi henüz yapılandırılmadı." }, { status: 503 });
     if (!(await consumePublicLimit(request, token, "admin_login", 10, 900))) {
@@ -31,7 +34,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
-  const response = NextResponse.json({ admin: false });
+  const response = NextResponse.json({ admin: isAuthDisabled() });
   response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
   return response;
 }
