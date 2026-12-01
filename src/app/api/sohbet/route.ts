@@ -32,11 +32,15 @@ export async function POST(request:Request) {
     const url=process.env.NEXT_PUBLIC_SUPABASE_URL, key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if(!url || !key) return NextResponse.json({error:"Supabase ayarları eksik."},{status:500});
     const supabase=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
-    const {data,error}=await supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,kaynak_adi").order("created_at",{ascending:false}).limit(1000);
+    const queryTerms=terms(question);
+    const latest=()=>supabase.from("bilgiler").select("id,baslik,icerik,kaynak_url,kaynak_adi").order("created_at",{ascending:false});
+    // Havuz büyüdükçe eski konular kaybolmasın: önce soru kelimelerini içeren kayıtlar çekilir.
+    const stems=queryTerms.map((word)=>word.replace(/[^a-z0-9çğıöşüâîû]/g,"")).filter((word)=>word.length>2).slice(0,5).map((word)=>word.slice(0,Math.max(4,word.length-3)));
+    let {data,error}=stems.length?await latest().or(stems.map((s)=>`baslik.ilike.%${s}%,icerik.ilike.%${s}%`).join(",")).limit(300):await latest().limit(300);
+    if(!error && !data?.length) ({data,error}=await latest().limit(300));
     if(error) throw error;
     const rows=(data??[]) as KnowledgeRow[];
-    const queryTerms=terms(question);
-    if(!rows.length) return NextResponse.json({answer:"Bilgi havuzunda henüz kayıt yok. Önce Veri Avcısı ile bilgi topla.",sources:[]});
+    if(!rows.length) return NextResponse.json({answer:"Bilgi havuzunda henüz kayıt yok. Önce Araştır bölümünden bilgi topla.",sources:[]});
 
     const documents=rows.map((row)=>terms(`${row.baslik} ${row.icerik}`));
     const df=new Map<string,number>();
@@ -67,7 +71,7 @@ export async function POST(request:Request) {
       selected.push(candidate); seen.add(normalized);
       if(selected.length===4) break;
     }
-    if(!selected.length) return NextResponse.json({answer:"Bilgi havuzumda bu soruyla yeterince eşleşen bir cümle bulamadım. Önce ilgili konuyu Veri Avcısı ile ekleyebilirsin.",sources:[]});
+    if(!selected.length) return NextResponse.json({answer:"Bilgi havuzumda bu soruyla yeterince eşleşen bir cümle bulamadım. Önce ilgili konuyu Araştır bölümünden ekleyebilirsin.",sources:[]});
     const sources=[...new Map(selected.map((item)=>[item.row.id,{title:item.row.baslik,url:item.row.kaynak_url}])).values()];
     return NextResponse.json({
       answer:selected.map((item)=>item.sentence).join(" "),

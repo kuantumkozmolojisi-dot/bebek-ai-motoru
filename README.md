@@ -1,24 +1,22 @@
 # Bebek AI Motoru
 
-Kendi bilgi havuzunu ve kendi metin işleme algoritmalarını geliştirmeyi hedefleyen deneysel bir yapay zekâ projesi.
+Kendi bilgi havuzunu ve metin işleme algoritmalarını geliştiren deneysel proje. Harici üretken yapay zekâ API'si kullanılmaz; veri kaynağı Türkçe Vikipedi'nin açık API'sidir.
 
-## Teknoloji
-- Next.js App Router + TypeScript
-- Tailwind CSS
-- Supabase PostgreSQL + RLS
-- PWA temel çevrimdışı ekranı
+## Araştırma hattı
+1. Konu kuyruğa girer (elle veya otonom keşifle).
+2. Keşif: havuzdaki sayfaların bağlantıları + rastgele uzun maddeler (`src/lib/research/engine.ts`).
+3. Sayfanın tam metni alınır, parçalanır ve `research_complete` ile tek işlemde kaydedilir.
+4. Tekrar engelleme: konu anahtarı, sayfa kimliği (`wiki_pages`) ve içerik parmak izi.
+5. Klasörler: `topics.category` / `topics.topic`; bir parça `topic_chunks` ile birden çok konuda görünebilir.
 
-## Harici AI politikası
-OpenAI, Anthropic, Gemini veya başka bir harici üretken yapay zekâ API'si kullanılmayacaktır. Bilgi bulma ve metin üretimi TF-IDF, n-gram, Markov zinciri ve benzeri kendi algoritmalarımızla geliştirilecektir.
+## Zamanlama
+`vercel.json` her gün 03:00 UTC'de `/api/otonom-arastirma/cron` yolunu çağırır (yalnızca Production). Hobby planında günde bir kez çalışır.
 
-## Veri Avcısı
-`/api/veri-avcisi` Türkçe Vikipedi API'sinde arama yapar, sayfa metinlerini temizler, yaklaşık 3.500 karakterlik örtüşmeli parçalara böler ve Supabase'deki `public.bilgiler` tablosuna kaydeder. Bir aramada en fazla 5 sayfa ve 20 parça işlenir.
+## Ortam değişkenleri
+`.env.example` dosyasına bak. Yönetim işlemleri `ADMIN_PASSWORD` ile korunur.
 
-## Supabase
-Yeni ve izole Supabase projesinde `0001_create_bilgiler` ve `0002_wikipedia_ingestion_rpc` migration'ları uygulanmıştır. RLS açık kalır; yazma işlemi yalnızca Türkçe Vikipedi kaynaklarını kabul eden sınırlı RPC fonksiyonundan geçer.
-
-## Güvenlik notu
-Bu ilk sürümde halka açık arama uç noktası için kalıcı, dağıtık hız sınırlaması henüz eklenmemiştir. Gerçek geniş ölçekli kullanımdan önce kimlik doğrulama ve rate limiting eklenmelidir.
+## Veritabanı
+`supabase/migrations` altındaki dosyalar sırayla uygulanır.
 
 ## Geliştirme
 ```bash

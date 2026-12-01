@@ -1,43 +1,46 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { consumePublicLimit } from "@/lib/public-rate-limit";
+import { denyUnlessAdmin } from "@/lib/auth/session";
+import { adminRpc, db } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type KnowledgeRow = { id: string; baslik: string; icerik: string; kaynak_url: string | null; konu: string | null; created_at: string; topic_id: string | null; topics: { category: string; topic: string } | null };
+const COLUMNS = "id,baslik,icerik,kaynak_url,parca_sirasi,created_at";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Row = { id: string; baslik: string; icerik: string; kaynak_url: string | null; parca_sirasi: number; created_at: string };
 
-function db() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new Error("Supabase environment is missing.");
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-}
-
-export async function GET() {
+/**
+ * ?konu=<id>  bir klasörün içeriği
+ * ?ara=<metin> tüm havuzda arama
+ * ?son=1      son eklenen 20 kayıt
+ * (parametresiz) klasör listesi
+ */
+export async function GET(request: Request) {
   try {
+    const params = new URL(request.url).searchParams;
     const supabase = db();
-    const [{ data, error }, { count, error: countError }] = await Promise.all([
-      supabase.from("bilgiler")
-        .select("id,baslik,icerik,kaynak_url,konu,created_at,topic_id,topics!bilgiler_topic_id_fkey(category,topic)")
-        .order("created_at", { ascending: false })
-        .limit(500),
-      supabase.from("bilgiler").select("id", { count: "exact", head: true }),
-    ]);
-    if (error || countError) throw error ?? countError;
-    const items = ((data ?? []) as unknown as KnowledgeRow[]).map((row) => ({
-      id: row.id,
-      baslik: row.baslik,
-      icerik: row.icerik,
-      kaynak_url: row.kaynak_url,
-      konu: row.konu,
-      created_at: row.created_at,
-      topic_id: row.topic_id,
-      kategori: row.topics?.category ?? null,
-      topic_name: row.topics?.topic ?? row.konu ?? "Diğer kayıtlar",
-      ozet: row.icerik.length > 260 ? `${row.icerik.slice(0, 257).trimEnd()}…` : row.icerik,
-    }));
-    return NextResponse.json({ total: count ?? 0, items, has_more: (count ?? 0) > items.length });
+    const topic = params.get("konu");
+    const search = params.get("ara")?.replace(/[,()%*\\"_:.]/g, " ").trim().slice(0, 80);
+
+    if (topic) {
+      if (!UUID.test(topic)) return NextResponse.json({ error: "Geçersiz konu." }, { status: 400 });
+      const { data, error } = await supabase.from("topic_chunks").select(`bilgiler(${COLUMNS})`).eq("topic_id", topic).limit(200);
+      if (error) throw error;
+      const items = ((data ?? []) as unknown as Array<{ bilgiler: Row }>)
+        .map((row) => row.bilgiler)
+        .sort((a, b) => a.baslik.localeCompare(b.baslik, "tr") || a.parca_sirasi - b.parca_sirasi);
+      return NextResponse.json({ items });
+    }
+    if (search || params.get("son")) {
+      let query = supabase.from("bilgiler").select(COLUMNS).order("created_at", { ascending: false });
+      if (search) query = query.or(`baslik.ilike.%${search}%,icerik.ilike.%${search}%`);
+      const { data, error } = await query.limit(search ? 30 : 20);
+      if (error) throw error;
+      return NextResponse.json({ items: data ?? [] });
+    }
+    const { data, error } = await supabase.rpc("knowledge_folders");
+    if (error) throw error;
+    return NextResponse.json(data);
   } catch (error) {
     console.error("Knowledge listing failed:", error);
     return NextResponse.json({ error: "Bilgi havuzu şu anda yüklenemedi." }, { status: 500 });
@@ -45,17 +48,13 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   try {
-    const adminToken = process.env.DATA_HUNTER_ADMIN_TOKEN;
-    if (!adminToken) return NextResponse.json({ error: "Bilgi silme servisi henüz yapılandırılmadı." }, { status: 503 });
-    if (!await consumePublicLimit(request, adminToken, "knowledge_delete", 3, 3600)) return NextResponse.json({ error: "Bu IP için saatlik silme sınırına ulaşıldı." }, { status: 429 });
-    const { id } = await request.json();
-    if (typeof id !== "string" || id.length > 100) {
-      return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
-    }
-    const supabase = db();
-    const { data, error } = await supabase.rpc("delete_knowledge_row", { row_id: id, admin_token: adminToken });
-    if (error || !data) return NextResponse.json({ error: "Kayıt silinemedi veya yetki doğrulanamadı." }, { status: 403 });
+    const body = await request.json().catch(() => null);
+    if (typeof body?.id !== "string" || !UUID.test(body.id)) return NextResponse.json({ error: "Silme isteği geçersiz." }, { status: 400 });
+    const deleted = await adminRpc<boolean>("delete_knowledge_row", { row_id: body.id });
+    if (!deleted) return NextResponse.json({ error: "Kayıt bulunamadı." }, { status: 404 });
     return NextResponse.json({ deleted: true });
   } catch (error) {
     console.error("Knowledge deletion failed:", error);
