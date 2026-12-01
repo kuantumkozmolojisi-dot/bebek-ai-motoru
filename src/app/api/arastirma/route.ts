@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { denyUnlessAdmin } from "@/lib/auth/session";
 import { adminRpc } from "@/lib/db";
+import { consumePublicLimit } from "@/lib/public-rate-limit";
 import { CATEGORIES } from "@/lib/research/classify";
 import { dashboard, fillQueue, Job, processJob, runNext } from "@/lib/research/engine";
 
@@ -11,10 +12,27 @@ export const maxDuration = 120;
 const fail = (error: unknown, status = 500) =>
   NextResponse.json({ error: error instanceof Error ? error.message : "İşlem tamamlanamadı." }, { status });
 
-export async function GET() {
+async function authorizeAndLimit(request: Request): Promise<NextResponse | null> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
+  const token = process.env.DATA_HUNTER_ADMIN_TOKEN;
+  if (!token) return fail(new Error("Araştırma servisi yapılandırılmamış."), 503);
+  try {
+    const allowed = await consumePublicLimit(request, token, "research_admin_api", 30, 60);
+    if (!allowed) return fail(new Error("Dakikalık yönetim isteği sınırına ulaşıldı."), 429);
+  } catch {
+    return fail(new Error("İstek güvenlik sınırı doğrulanamadı."), 503);
+  }
+  return null;
+}
+
+export async function GET(request: Request) {
+  const denied = await authorizeAndLimit(request);
+  if (denied) return denied;
   try {
     return NextResponse.json(await dashboard());
   } catch (error) {
+    console.error(JSON.stringify({ event: "research_dashboard_failed", reason: error instanceof Error ? error.message : "unknown" }));
     return fail(error, 503);
   }
 }
@@ -25,7 +43,7 @@ type Claim =
   | { status: "already"; topic: string; total: number; category: string; topic_id: string };
 
 export async function POST(request: Request) {
-  const denied = await denyUnlessAdmin();
+  const denied = await authorizeAndLimit(request);
   if (denied) return denied;
   const body = await request.json().catch(() => null);
   const action = body?.action;
@@ -54,7 +72,7 @@ export async function POST(request: Request) {
     }
     return fail(new Error("Bilinmeyen işlem."), 400);
   } catch (error) {
-    console.error("Research API failed:", error);
+    console.error(JSON.stringify({ event: "research_admin_api_failed", action: String(action ?? "unknown"), reason: error instanceof Error ? error.message : "unknown" }));
     return fail(error);
   }
 }
