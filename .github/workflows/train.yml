@@ -128,7 +128,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Hugging Face bağımlılığını kur
-        run: python -m pip install "huggingface_hub>=0.25,<2"
+        run: python -m pip install "huggingface_hub>=0.27,<2"
       - name: Eğitim artifact'ini indir
         uses: actions/download-artifact@v4
         with:
