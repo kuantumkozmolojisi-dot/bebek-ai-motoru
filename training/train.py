@@ -1,6 +1,6 @@
 """Sıfırdan küçük GPT eğitimi; adım/optimizer checkpoint'i ile devam desteği."""
 from __future__ import annotations
-import argparse, random
+import argparse, random, hashlib
 from pathlib import Path
 import torch
 from tokenizers import Tokenizer
@@ -32,12 +32,12 @@ def estimate_loss(model, train_data, val_data, batch_size, block_size, device):
         result[name] = sum(losses)/len(losses)
     model.train(); return result
 
-def save_checkpoint(path, model, optimizer, epoch, step, global_step, metrics):
+def save_checkpoint(path, model, optimizer, epoch, step, global_step, metrics, data_sha256):
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"model_state":model.state_dict(),"model_config":model.config,
                 "optimizer_state":optimizer.state_dict(),"epoch":epoch,
                 "step_in_epoch":step,"global_step":global_step,"metrics":metrics,
-                "training_mode":"from_scratch"},path)
+                "training_mode":"from_scratch","data_sha256":data_sha256},path)
 
 def main():
     p=argparse.ArgumentParser()
@@ -50,6 +50,7 @@ def main():
     p.add_argument("--resume",action="store_true"); a=p.parse_args()
     if min(a.epochs,a.steps_per_epoch,a.batch_size,a.block_size,a.save_every_steps)<1: p.error("Tüm eğitim parametreleri pozitif olmalı.")
     if not a.data.is_file() or not a.tokenizer.is_file(): p.error("Veri veya tokenizer bulunamadı.")
+    data_sha256 = hashlib.sha256(a.data.read_bytes()).hexdigest()
     random.seed(a.seed); torch.manual_seed(a.seed)
     docs=load_documents(a.data); train_docs,val_docs=split_documents(docs,seed=a.seed)
     tokenizer=Tokenizer.from_file(str(a.tokenizer)); eos=tokenizer.token_to_id("<eos>")
@@ -61,6 +62,7 @@ def main():
         if not a.output.is_file(): p.error("--resume seçildi ama checkpoint yok.")
         state=torch.load(a.output,map_location="cpu",weights_only=False)
         if state["model_config"]["vocab_size"] != tokenizer.get_vocab_size(): p.error("Checkpoint ve tokenizer sözlüğü uyuşmuyor.")
+        if state.get("data_sha256") != data_sha256: p.error("Eğitim verisi checkpoint ile aynı değil; aynı veri sürümünü kullan.")
         model=BebekGPT(**state["model_config"]).to(device); model.load_state_dict(state["model_state"])
     else:
         model=BebekGPT(vocab_size=tokenizer.get_vocab_size(),block_size=a.block_size).to(device)
@@ -80,10 +82,10 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step()
             global_step+=1; next_step=step+1
             if global_step%10==0: print(f"epoch={epoch+1} step={next_step} global={global_step} loss={loss.item():.4f}")
-            if global_step%a.save_every_steps==0: save_checkpoint(a.output,model,optimizer,epoch,next_step,global_step,{})
+            if global_step%a.save_every_steps==0: save_checkpoint(a.output,model,optimizer,epoch,next_step,global_step,{},data_sha256)
         metrics=estimate_loss(model,train_data,val_data,a.batch_size,a.block_size,device)
         print(f"epoch={epoch+1} metrics={metrics}")
-        save_checkpoint(a.output,model,optimizer,epoch+1,0,global_step,metrics); step0=0
+        save_checkpoint(a.output,model,optimizer,epoch+1,0,global_step,metrics,data_sha256); step0=0
     print(f"Eğitim döngüsü tamamlandı; checkpoint={a.output}")
 
 if __name__=="__main__": main()

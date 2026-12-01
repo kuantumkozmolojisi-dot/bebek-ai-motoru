@@ -15,7 +15,6 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=Path("artifacts/checkpoint.pt"))
     parser.add_argument("--tokenizer", type=Path, default=Path("artifacts/tokenizer.json"))
     parser.add_argument("--repo-id", default=os.getenv("HF_REPO_ID", ""))
-    parser.add_argument("--public", action="store_true", help="Model deposunu herkese açık oluştur.")
     args = parser.parse_args()
 
     token = os.getenv("HF_TOKEN", "")
@@ -30,9 +29,10 @@ def main():
     api.create_repo(
         repo_id=args.repo_id,
         repo_type="model",
-        private=not args.public,
+        private=True,
         exist_ok=True,
     )
+    api.update_repo_settings(repo_id=args.repo_id, private=True)
     api.upload_file(
         path_or_fileobj=str(args.checkpoint),
         path_in_repo="checkpoint.pt",

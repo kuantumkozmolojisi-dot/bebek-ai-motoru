@@ -88,7 +88,7 @@ HF_REPO_ID=kullanici-adi/bebek-ai-v0
 python upload_hf.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json
 ```
 
-Yalnızca özellikle herkese açmak istersen `--public` ekle. Tokenı asla Git'e veya sohbete koyma.
+Yükleyici her durumda depoyu private olarak oluşturur ve mevcut depo görünürlüğünü de private yapar. Tokenı asla Git'e veya sohbete koyma.
 
 ## Veri ve lisans notu
 
@@ -132,7 +132,7 @@ Gerçek eğitim verisini depoya eklemek zorunda değilsin; ancak Supabase başar
 2. **Run workflow** düğmesine bas.
 3. İlk denemede `data_source=supabase), `resume_run_id` boş ve `publish_hf=false) bırak.
 4. **Run workflow** ile başlat. Loglarda veri sayısı, tokenizer, cihaz, eğitim loss değerleri ve örnek üretim görünür.
-5. Başarılı veya kesilmiş bir çalışmanın Run ID'sini kopyala. Devam için aynı veri kaynağını seçip `resume_run_id` alanına bu ID'yi yaz. Checkpoint artifact'i 14 gün saklanır; aynı tokenizer ve optimizer durumu kullanılır.
+5. Başarılı veya kesilmiş bir çalışmanın Run ID'sini kopyala. Devam için aynı veri kaynağını seçip `resume_run_id` alanına bu ID'yi yaz. Checkpoint artifact'i 14 gün saklanır; aynı tokenizer, veri dosyası SHA-256 kontrolü ve optimizer durumu kullanılır; veri değişmişse işlem durur.
 6. Hugging Face'e göndermek istersen `publish_hf=true) seç ve önce `HF_TOKEN` ile `HF_REPO_ID` secrets'larını ekle.
 
 Checkpoint ve tokenizer, ilgili Actions çalışmasının **Artifacts** bölümünde `bebek-ai-checkpoint` adıyla bulunur. Eğitim logları **Jobs > train** altında; Hugging Face yükleme logları **Jobs > publish-hf** altında görünür.
