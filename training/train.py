@@ -1,121 +1,89 @@
-"""Train a tiny GPT-style model from scratch; no pretrained weights are loaded."""
+"""Sıfırdan küçük GPT eğitimi; adım/optimizer checkpoint'i ile devam desteği."""
 from __future__ import annotations
-
-import argparse
+import argparse, random
 from pathlib import Path
-
 import torch
 from tokenizers import Tokenizer
-
 from data_utils import load_documents, split_documents
 from model import BebekGPT
 
-
-def encode_documents(documents: list[str], tokenizer: Tokenizer, eos_id: int):
-    streams = []
+def encode_documents(documents, tokenizer, eos_id):
+    stream = []
     for document in documents:
         ids = tokenizer.encode(document).ids
-        if ids:
-            streams.extend(ids)
-            streams.append(eos_id)
-    return torch.tensor(streams, dtype=torch.long)
+        if ids: stream.extend(ids); stream.append(eos_id)
+    return torch.tensor(stream, dtype=torch.long)
 
-
-def get_batch(data: torch.Tensor, batch_size: int, block_size: int, device: str):
-    starts = torch.randint(0, len(data) - block_size - 1, (batch_size,))
-    x = torch.stack([data[i : i + block_size] for i in starts])
-    y = torch.stack([data[i + 1 : i + block_size + 1] for i in starts])
+def get_batch(data, batch_size, block_size, device):
+    if len(data) <= block_size + 1: raise ValueError("Token verisi block_size için çok kısa.")
+    starts = torch.randint(0, len(data)-block_size-1, (batch_size,))
+    x = torch.stack([data[i:i+block_size] for i in starts])
+    y = torch.stack([data[i+1:i+block_size+1] for i in starts])
     return x.to(device), y.to(device)
-
 
 @torch.no_grad()
 def estimate_loss(model, train_data, val_data, batch_size, block_size, device):
-    model.eval()
-    result = {}
+    model.eval(); result = {}
     for name, data in (("train", train_data), ("validation", val_data)):
         losses = []
-        for _ in range(20):
-            x, y = get_batch(data, batch_size, block_size, device)
-            _, loss = model(x, y)
-            losses.append(float(loss.item()))
-        result[name] = sum(losses) / len(losses)
-    model.train()
-    return result
+        for _ in range(5):
+            x,y = get_batch(data,batch_size,block_size,device)
+            _,loss = model(x,y); losses.append(float(loss.item()))
+        result[name] = sum(losses)/len(losses)
+    model.train(); return result
 
+def save_checkpoint(path, model, optimizer, epoch, step, global_step, metrics):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"model_state":model.state_dict(),"model_config":model.config,
+                "optimizer_state":optimizer.state_dict(),"epoch":epoch,
+                "step_in_epoch":step,"global_step":global_step,"metrics":metrics,
+                "training_mode":"from_scratch"},path)
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data", type=Path, default=Path("data/wiki.jsonl"))
-    parser.add_argument("--tokenizer", type=Path, default=Path("artifacts/tokenizer.json"))
-    parser.add_argument("--output", type=Path, default=Path("artifacts/checkpoint.pt"))
-    parser.add_argument("--epochs", type=int, default=3)
-    parser.add_argument("--steps-per-epoch", type=int, default=500)
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--block-size", type=int, default=128)
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
+    p=argparse.ArgumentParser()
+    p.add_argument("--data",type=Path,default=Path("data/wiki.jsonl"))
+    p.add_argument("--tokenizer",type=Path,default=Path("artifacts/tokenizer.json"))
+    p.add_argument("--output",type=Path,default=Path("artifacts/checkpoint.pt"))
+    p.add_argument("--epochs",type=int,default=2); p.add_argument("--steps-per-epoch",type=int,default=100)
+    p.add_argument("--batch-size",type=int,default=4); p.add_argument("--block-size",type=int,default=128)
+    p.add_argument("--save-every-steps",type=int,default=25); p.add_argument("--seed",type=int,default=42)
+    p.add_argument("--resume",action="store_true"); a=p.parse_args()
+    if min(a.epochs,a.steps_per_epoch,a.batch_size,a.block_size,a.save_every_steps)<1: p.error("Tüm eğitim parametreleri pozitif olmalı.")
+    if not a.data.is_file() or not a.tokenizer.is_file(): p.error("Veri veya tokenizer bulunamadı.")
+    random.seed(a.seed); torch.manual_seed(a.seed)
+    docs=load_documents(a.data); train_docs,val_docs=split_documents(docs,seed=a.seed)
+    tokenizer=Tokenizer.from_file(str(a.tokenizer)); eos=tokenizer.token_to_id("<eos>")
+    if eos is None: p.error("Tokenizer <eos> tokenı içermiyor.")
+    train_data=encode_documents(train_docs,tokenizer,eos); val_data=encode_documents(val_docs,tokenizer,eos)
+    if min(len(train_data),len(val_data))<=a.block_size+1: p.error("Token sayısı yetersiz; daha fazla veri veya küçük block-size gerekli.")
+    device="cuda" if torch.cuda.is_available() else "cpu"; state=None
+    if a.resume:
+        if not a.output.is_file(): p.error("--resume seçildi ama checkpoint yok.")
+        state=torch.load(a.output,map_location="cpu",weights_only=False)
+        if state["model_config"]["vocab_size"] != tokenizer.get_vocab_size(): p.error("Checkpoint ve tokenizer sözlüğü uyuşmuyor.")
+        model=BebekGPT(**state["model_config"]).to(device); model.load_state_dict(state["model_state"])
+    else:
+        model=BebekGPT(vocab_size=tokenizer.get_vocab_size(),block_size=a.block_size).to(device)
+    optimizer=torch.optim.AdamW(model.parameters(),lr=3e-4,weight_decay=0.1)
+    epoch0,step0,global_step=0,0,0
+    if state:
+        optimizer.load_state_dict(state["optimizer_state"])
+        epoch0,step0,global_step=int(state["epoch"]),int(state["step_in_epoch"]),int(state["global_step"])
+        if step0>=a.steps_per_epoch: epoch0+=1; step0=0
+    print(f"Cihaz={device}; parametre={sum(x.numel() for x in model.parameters()):,}; belge={len(train_docs)} train/{len(val_docs)} validation")
+    print(f"Başlangıç: epoch={epoch0+1}, step={step0}, global_step={global_step}")
+    for epoch in range(epoch0,a.epochs):
+        first=step0 if epoch==epoch0 else 0
+        for step in range(first,a.steps_per_epoch):
+            x,y=get_batch(train_data,a.batch_size,a.block_size,device)
+            _,loss=model(x,y); optimizer.zero_grad(set_to_none=True); loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step()
+            global_step+=1; next_step=step+1
+            if global_step%10==0: print(f"epoch={epoch+1} step={next_step} global={global_step} loss={loss.item():.4f}")
+            if global_step%a.save_every_steps==0: save_checkpoint(a.output,model,optimizer,epoch,next_step,global_step,{})
+        metrics=estimate_loss(model,train_data,val_data,a.batch_size,a.block_size,device)
+        print(f"epoch={epoch+1} metrics={metrics}")
+        save_checkpoint(a.output,model,optimizer,epoch+1,0,global_step,metrics); step0=0
+    print(f"Eğitim döngüsü tamamlandı; checkpoint={a.output}")
 
-    if not args.data.exists() or not args.tokenizer.exists():
-        raise SystemExit("Önce veri dışa aktarımı ve tokenizer eğitimini tamamla.")
-    torch.manual_seed(args.seed)
-    documents = load_documents(args.data)
-    train_docs, val_docs = split_documents(documents, seed=args.seed)
-    tokenizer = Tokenizer.from_file(str(args.tokenizer))
-    eos_id = tokenizer.token_to_id("<eos>")
-    if eos_id is None:
-        raise SystemExit("Tokenizer'da <eos> özel tokenı bulunamadı.")
-    train_data = encode_documents(train_docs, tokenizer, eos_id)
-    val_data = encode_documents(val_docs, tokenizer, eos_id)
-    if min(len(train_data), len(val_data)) <= args.block_size + 1:
-        raise SystemExit("Train/validation verisi block-size için çok küçük; block-size azalt.")
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Cihaz: {device} | belgeler: {len(train_docs)} train / {len(val_docs)} validation")
-    print(f"Token: {len(train_data):,} train / {len(val_data):,} validation")
-    model = BebekGPT(
-        vocab_size=tokenizer.get_vocab_size(),
-        block_size=args.block_size,
-    ).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
-    best_val = float("inf")
-
-    for epoch in range(args.epochs):
-        for step in range(args.steps_per_epoch):
-            x, y = get_batch(train_data, args.batch_size, args.block_size, device)
-            _, loss = model(x, y)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            if (step + 1) % 100 == 0:
-                print(f"epoch={epoch + 1} step={step + 1} train_loss={loss.item():.4f}")
-
-        metrics = estimate_loss(
-            model, train_data, val_data, args.batch_size, args.block_size, device
-        )
-        print(f"epoch={epoch + 1} metrics={metrics}")
-        if metrics["validation"] < best_val:
-            best_val = metrics["validation"]
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {
-                    "model_state": model.state_dict(),
-                    "model_config": model.config,
-                    "metrics": metrics,
-                    "epoch": epoch + 1,
-                    "seed": args.seed,
-                    "training_mode": "from_scratch",
-                    "train_documents": len(train_docs),
-                    "validation_documents": len(val_docs),
-                },
-                args.output,
-            )
-            tokenizer_path = args.output.with_name("tokenizer.json")
-            tokenizer.save(str(tokenizer_path))
-            print(f"En iyi checkpoint kaydedildi: {args.output}")
-
-    print(f"Eğitim bitti. En iyi validation loss: {best_val:.4f}")
-
-
-if __name__ == "__main__":
-    main()
+if __name__=="__main__": main()

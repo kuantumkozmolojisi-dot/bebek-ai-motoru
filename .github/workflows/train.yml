@@ -1,0 +1,144 @@
+name: Bebek AI - Sıfırdan GPT Eğitimi
+
+on:
+  workflow_dispatch:
+    inputs:
+      data_source:
+        description: Eğitim verisinin kaynağı
+        type: choice
+        options: [supabase, local]
+        default: supabase
+        required: true
+      resume_run_id:
+        description: Önceki çalışmanın Run ID değeri (boşsa sıfırdan başlar)
+        type: string
+        required: false
+      publish_hf:
+        description: Checkpoint'i private Hugging Face reposuna yükle
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bebek-ai-scratch-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/scratch-model-training-pipeline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: training/requirements.txt
+      - name: CPU PyTorch ve bağımlılıkları kur
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r training/requirements.txt
+      - name: Çıktı klasörlerini hazırla
+        run: mkdir -p training/data training/artifacts
+      - name: Önceki checkpoint artifact'ini indir
+        if: \${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bebek-ai-checkpoint
+          run-id: \${{ inputs.resume_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          path: training/artifacts
+      - name: Supabase'ten anon key ile salt-okunur veri al
+        if: \${{ inputs.data_source == 'supabase' }}
+        working-directory: training
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: \${{ secrets.SUPABASE_ANON_KEY }}
+        run: python export_supabase.py --output data/wiki.jsonl --fallback data/wiki.csv
+      - name: Yerel JSONL/CSV dosyasını kullan
+        if: \${{ inputs.data_source == 'local' }}
+        working-directory: training
+        run: |
+          if [ -f data/wiki.jsonl ]; then
+            test -s data/wiki.jsonl
+          elif [ -f data/wiki.csv ]; then
+            python -c "from data_utils import load_documents; from pathlib import Path; print('Yüklenen belge:', len(load_documents(Path('data/wiki.csv'))))"
+          else
+            echo "training/data/wiki.jsonl veya training/data/wiki.csv eklenmeli." >&2
+            exit 1
+          fi
+          if [ -f data/wiki.csv ]; then
+            python - <<'PY'
+          import csv,json
+          from pathlib import Path
+          src=Path("data/wiki.csv")
+          with src.open(encoding="utf-8-sig",newline="") as f, Path("data/wiki.jsonl").open("w",encoding="utf-8") as out:
+              for row in csv.DictReader(f):
+                  body=(row.get("text") or row.get("icerik") or "").strip()
+                  title=(row.get("title") or row.get("baslik") or "").strip()
+                  if body:
+                      out.write(json.dumps({"text":(title+"\\n\\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\\n")
+          PY
+          fi
+      - name: Yeni tokenizer eğit (resume'da önceki tokenizer korunur)
+        if: \${{ inputs.resume_run_id == '' }}
+        working-directory: training
+        run: python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 4000
+      - name: Checkpoint'ten devam et veya sıfırdan başlat
+        working-directory: training
+        env:
+          RESUME: \${{ inputs.resume_run_id != '' }}
+        run: |
+          ARGS=""
+          if [ "$RESUME" = "true" ]; then ARGS="--resume"; fi
+          python train.py --data data/wiki.jsonl --tokenizer artifacts/tokenizer.json --output artifacts/checkpoint.pt --epochs 2 --steps-per-epoch 100 --batch-size 4 --block-size 128 --save-every-steps 25 $ARGS
+      - name: Örnek metin üret
+        working-directory: training
+        run: python generate.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json --prompt "Türkiye tarihi" --max-new-tokens 80
+      - name: Checkpoint ve tokenizer artifact'ini sakla
+        uses: actions/upload-artifact@v4
+        with:
+          name: bebek-ai-checkpoint
+          path: |
+            training/artifacts/checkpoint.pt
+            training/artifacts/tokenizer.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-hf:
+    needs: train
+    if: \${{ inputs.publish_hf }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/scratch-model-training-pipeline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Hugging Face bağımlılığını kur
+        run: python -m pip install "huggingface_hub>=0.25,<2"
+      - name: Eğitim artifact'ini indir
+        uses: actions/download-artifact@v4
+        with:
+          name: bebek-ai-checkpoint
+          path: training/artifacts
+      - name: Modeli private Hugging Face reposuna yükle
+        working-directory: training
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: \${{ secrets.HF_REPO_ID }}
+        run: |
+          test -n "$HF_TOKEN"
+          test -n "$HF_REPO_ID"
+          python upload_hf.py --checkpoint artifacts/checkpoint.pt --tokenizer artifacts/tokenizer.json
