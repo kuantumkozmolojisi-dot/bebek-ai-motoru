@@ -1,6 +1,9 @@
 name: Bebek AI - Sıfırdan GPT Eğitimi
 
 on:
+  push:
+    branches:
+      - training-kickoff-20261201
   workflow_dispatch:
     inputs:
       data_source:
@@ -56,14 +59,15 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: training/artifacts
       - name: Supabase'ten anon key ile salt-okunur veri al
-        if: ${{ inputs.data_source == 'supabase' }}
+        if: ${{ github.event_name == 'push' || inputs.data_source == 'supabase' }}
         working-directory: training
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Public anon key only; database RLS restricts this job to read-only knowledge access.
+          SUPABASE_URL: https://hbvxlejpjcldstyhxtad.supabase.co
+          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhidnhsZWpwamNsZHN0eWh4dGFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNjYyNDQsImV4cCI6MjExMTY0MjI0NH0.WDU1bQb3VY2rw_gJkuhL-byQVoQ9wGlY4xtB30dYbN8
         run: python export_supabase.py --output data/wiki.jsonl --fallback data/wiki.csv
       - name: Yerel JSONL/CSV dosyasını kullan
-        if: ${{ inputs.data_source == 'local' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.data_source == 'local' }}
         working-directory: training
         run: |
           if [ -f data/wiki.jsonl ]; then
