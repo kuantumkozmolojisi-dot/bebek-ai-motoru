@@ -2,27 +2,13 @@
 from __future__ import annotations
 
 import argparse
-import json
-import random
 from pathlib import Path
 
 import torch
 from tokenizers import Tokenizer
 
+from data_utils import load_documents, split_documents
 from model import BebekGPT
-
-
-def load_documents(path: Path) -> list[str]:
-    documents = []
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                text = str(json.loads(line).get("text", "")).strip()
-                if text:
-                    documents.append(text)
-    if len(documents) < 2:
-        raise SystemExit("Eğitim için en az iki metin kaydı gerekli.")
-    return documents
 
 
 def encode_documents(documents: list[str], tokenizer: Tokenizer, eos_id: int):
@@ -71,16 +57,9 @@ def main():
 
     if not args.data.exists() or not args.tokenizer.exists():
         raise SystemExit("Önce veri dışa aktarımı ve tokenizer eğitimini tamamla.")
-    random.seed(args.seed)
     torch.manual_seed(args.seed)
     documents = load_documents(args.data)
-    random.shuffle(documents)
-    split = max(1, int(len(documents) * 0.95))
-    train_docs, val_docs = documents[:split], documents[split:]
-    if not val_docs:
-        val_docs = train_docs[-1:]
-        train_docs = train_docs[:-1]
-
+    train_docs, val_docs = split_documents(documents, seed=args.seed)
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     eos_id = tokenizer.token_to_id("<eos>")
     if eos_id is None:
@@ -88,7 +67,7 @@ def main():
     train_data = encode_documents(train_docs, tokenizer, eos_id)
     val_data = encode_documents(val_docs, tokenizer, eos_id)
     if min(len(train_data), len(val_data)) <= args.block_size + 1:
-        raise SystemExit("Veri block-size için çok küçük; daha fazla kayıt ekle veya block-size azalt.")
+        raise SystemExit("Train/validation verisi block-size için çok küçük; block-size azalt.")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Cihaz: {device} | belgeler: {len(train_docs)} train / {len(val_docs)} validation")
@@ -126,6 +105,8 @@ def main():
                     "epoch": epoch + 1,
                     "seed": args.seed,
                     "training_mode": "from_scratch",
+                    "train_documents": len(train_docs),
+                    "validation_documents": len(val_docs),
                 },
                 args.output,
             )
