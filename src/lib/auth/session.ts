@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 export const SESSION_COOKIE = "bebek_oturum";
 export const SESSION_SECONDS = 60 * 60 * 24 * 30;
 
+export const isAuthDisabled = () => process.env.ADMIN_AUTH_DISABLED === "true";
+
 function secret(): string | null {
   const value = process.env.ADMIN_PASSWORD?.trim();
   return value && value.length >= 12 ? value : null;
@@ -13,7 +15,7 @@ function secret(): string | null {
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const sign = (key: string, expires: number) => createHmac("sha256", key).update(`bebek-admin-v1.${expires}`).digest("hex");
 
-export const isConfigured = () => secret() !== null;
+export const isConfigured = () => isAuthDisabled() || secret() !== null;
 
 export function checkPassword(candidate: string): boolean {
   const key = secret();
@@ -28,6 +30,7 @@ export function createSession(): string | null {
 }
 
 export async function isAdmin(): Promise<boolean> {
+  if (isAuthDisabled()) return true;
   const key = secret();
   const value = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!key || !value) return false;
@@ -39,6 +42,7 @@ export async function isAdmin(): Promise<boolean> {
 
 /** Yönetici değilse hata yanıtı döndürür; yöneticiyse null. */
 export async function denyUnlessAdmin(): Promise<NextResponse | null> {
+  if (isAuthDisabled()) return null;
   if (!isConfigured()) return NextResponse.json({ error: "Yönetici şifresi henüz tanımlanmamış." }, { status: 503 });
   if (!(await isAdmin())) return NextResponse.json({ error: "Bu işlem için yönetici girişi gerekli." }, { status: 401 });
   return null;
