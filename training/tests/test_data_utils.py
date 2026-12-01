@@ -27,7 +27,7 @@ class DatasetSplitTests(unittest.TestCase):
     def test_loads_csv_text_and_title_columns(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wiki.csv"
-            path.write_text("title,text\\nBaşlık,İçerik metni\\nİkinci,İkinci metin\\n", encoding="utf-8")
+            path.write_text("title,text\nBaşlık,İçerik metni\nİkinci,İkinci metin\n", encoding="utf-8")
             loaded = load_documents(path)
             self.assertEqual(len(loaded), 2)
             self.assertIn("Başlık", loaded[0])

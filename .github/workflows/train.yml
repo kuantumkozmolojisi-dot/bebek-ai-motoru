@@ -48,22 +48,22 @@ jobs:
       - name: Çıktı klasörlerini hazırla
         run: mkdir -p training/data training/artifacts
       - name: Önceki checkpoint artifact'ini indir
-        if: \${{ inputs.resume_run_id != '' }}
+        if: ${{ inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: bebek-ai-checkpoint
-          run-id: \${{ inputs.resume_run_id }}
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           path: training/artifacts
       - name: Supabase'ten anon key ile salt-okunur veri al
-        if: \${{ inputs.data_source == 'supabase' }}
+        if: ${{ inputs.data_source == 'supabase' }}
         working-directory: training
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: \${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: python export_supabase.py --output data/wiki.jsonl --fallback data/wiki.csv
       - name: Yerel JSONL/CSV dosyasını kullan
-        if: \${{ inputs.data_source == 'local' }}
+        if: ${{ inputs.data_source == 'local' }}
         working-directory: training
         run: |
           if [ -f data/wiki.jsonl ]; then
@@ -84,17 +84,17 @@ jobs:
                   body=(row.get("text") or row.get("icerik") or "").strip()
                   title=(row.get("title") or row.get("baslik") or "").strip()
                   if body:
-                      out.write(json.dumps({"text":(title+"\\n\\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\\n")
+                      out.write(json.dumps({"text":(title+"\n\n"+body) if title and title not in body else body,"title":title,"source_url":row.get("source_url") or row.get("kaynak_url") or "","source_name":row.get("source_name") or row.get("kaynak_adi") or "Yerel veri","license":row.get("license") or "Lisans doğrulanmalı"},ensure_ascii=False)+"\n")
           PY
           fi
       - name: Yeni tokenizer eğit (resume'da önceki tokenizer korunur)
-        if: \${{ inputs.resume_run_id == '' }}
+        if: ${{ inputs.resume_run_id == '' }}
         working-directory: training
         run: python train_tokenizer.py --input data/wiki.jsonl --output artifacts/tokenizer.json --vocab-size 4000
       - name: Checkpoint'ten devam et veya sıfırdan başlat
         working-directory: training
         env:
-          RESUME: \${{ inputs.resume_run_id != '' }}
+          RESUME: ${{ inputs.resume_run_id != '' }}
         run: |
           ARGS=""
           if [ "$RESUME" = "true" ]; then ARGS="--resume"; fi
@@ -115,7 +115,7 @@ jobs:
 
   publish-hf:
     needs: train
-    if: \${{ inputs.publish_hf }}
+    if: ${{ inputs.publish_hf }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -137,8 +137,8 @@ jobs:
       - name: Modeli private Hugging Face reposuna yükle
         working-directory: training
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
-          HF_REPO_ID: \${{ secrets.HF_REPO_ID }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
         run: |
           test -n "$HF_TOKEN"
           test -n "$HF_REPO_ID"
