@@ -1,27 +1,23 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { ServiceWorkerRegister } from "@/components/service-worker-register";
 
 export const metadata: Metadata = {
-  title: "Bebek AI Motoru",
-  description: "Kendi bilgi havuzundan öğrenen, yerel algoritmalarla çalışan deneysel yapay zekâ projesi.",
-  applicationName: "Bebek AI Motoru",
-  manifest: "/manifest.webmanifest",
+  title: "Paragraf Takip | Netini ve hızını ölç",
+  description: "Paragraf çalışma sürelerini, doğru ve yanlış sayılarını, netlerini ve gelişimini takip et.",
+  applicationName: "Paragraf Takip",
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "Paragraf Takip" }
 };
 
 export const viewport: Viewport = {
-  themeColor: "#090d18",
   width: "device-width",
   initialScale: 1,
+  themeColor: "#f5f7f4"
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="tr">
-      <body>
-        <ServiceWorkerRegister />
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

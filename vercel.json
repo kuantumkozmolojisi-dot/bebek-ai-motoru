@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/otonom-arastirma/cron",
-      "schedule": "0 3 * * *"
-    }
-  ]
-}

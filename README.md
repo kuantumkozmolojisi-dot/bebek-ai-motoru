@@ -1,26 +1,27 @@
-# Bebek AI Motoru
+# Paragraf Takip
 
-Kendi bilgi havuzunu ve metin işleme algoritmalarını geliştiren deneysel proje. Harici üretken yapay zekâ API'si kullanılmaz; veri kaynağı Türkçe Vikipedi'nin açık API'sidir.
+TYT paragraf çalışmalarını hızlıca kaydetmek ve gelişimini takip etmek için hazırlanmış küçük, mobil uyumlu web uygulaması.
 
-## Araştırma hattı
-1. Konu kuyruğa girer (elle veya otonom keşifle).
-2. Keşif: havuzdaki sayfaların bağlantıları + rastgele uzun maddeler (`src/lib/research/engine.ts`).
-3. Sayfanın tam metni alınır, parçalanır ve `research_complete` ile tek işlemde kaydedilir.
-4. Tekrar engelleme: konu anahtarı, sayfa kimliği (`wiki_pages`) ve içerik parmak izi.
-5. Klasörler: `topics.category` / `topics.topic`; bir parça `topic_chunks` ile birden çok konuda görünebilir.
+## Özellikler
 
-## Zamanlama
-`vercel.json` her gün 03:00 UTC'de `/api/otonom-arastirma/cron` yolunu çağırır (yalnızca Production). Hobby planında günde bir kez çalışır.
-
-## Ortam değişkenleri
-`.env.example` dosyasına bak. Yönetim işlemleri `ADMIN_PASSWORD` ile korunur.
-
-## Veritabanı
-`supabase/migrations` altındaki dosyalar sırayla uygulanır.
+- Tarih, toplam soru, doğru, yanlış ve çözüm süresi kaydı
+- Boş soru sayısının otomatik hesaplanması
+- Net formülü: doğru - yanlış / 4
+- Kronometre ile süre tutma
+- Toplam net, doğruluk oranı ve 30 soruya uyarlanmış ortalama süre
+- Son 7 gün net grafiği
+- Kayıt düzenleme, silme ve CSV dışa aktarma
+- Kayıtları tarayıcıdaki localStorage alanında tutma
 
 ## Geliştirme
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
+
+\`npm install\`
+\`npm run dev\`
+
+## Yayın
+
+Vercel, Next.js projesini otomatik algılar. Üretim derlemesi \`npm run build\` komutuyla yapılır.
+
+## Veri saklama
+
+Bu sürümde hesap veya sunucu veritabanı yoktur. Kayıtlar yalnızca o tarayıcının yerel depolamasında kalır. Tarayıcı verileri silinirse kayıtlar da silinebilir; önemli kayıtları CSV olarak dışa aktar.
