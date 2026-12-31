@@ -109,7 +109,20 @@ function authErrorMessage(error: unknown) {
 }
 
 function authRedirectUrl() {
-  return typeof window === "undefined" ? undefined : window.location.origin;
+  if (typeof window === "undefined") return undefined;
+
+  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\\/+$/, "");
+  if (configuredSiteUrl) return configuredSiteUrl;
+
+  const isLocalDevelopment =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  // Confirmation and recovery links must open a reachable site on the user's device,
+  // not localhost on the developer's computer.
+  return isLocalDevelopment
+    ? "https://bebek-ai-motoru.vercel.app"
+    : window.location.origin;
 }
 
 export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDailyGoal, ready }: Props) {
