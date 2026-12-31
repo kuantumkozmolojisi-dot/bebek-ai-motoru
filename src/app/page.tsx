@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import CloudSyncPanel from "../components/CloudSyncPanel";
 
 type Entry = {
   id: string;
@@ -12,6 +13,7 @@ type Entry = {
   durationSeconds: number;
   note: string;
   source?: string;
+  updatedAt?: string;
 };
 
 type Period = "7" | "30" | "all";
@@ -82,7 +84,8 @@ function normalizeEntries(raw: unknown): Entry[] {
       blank: questions - correct - wrong,
       durationSeconds: Math.round(durationSeconds),
       note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
-      source: typeof item.source === "string" ? item.source.slice(0, 80) : ""
+      source: typeof item.source === "string" ? item.source.slice(0, 80) : "",
+      updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : ""
     }];
   });
 }
@@ -269,7 +272,8 @@ export default function Home() {
       blank: q - c - w,
       durationSeconds: duration,
       note: note.trim(),
-      source: source.trim()
+      source: source.trim(),
+      updatedAt: new Date().toISOString()
     };
     if (editingId) {
       setEntries((current) => current.map((old) => old.id === editingId ? item : old));
@@ -383,6 +387,8 @@ export default function Home() {
         </a>
         <div className="top-note"><span className="status-dot" /> Kişisel çalışma alanın</div>
       </header>
+
+      <CloudSyncPanel entries={entries} setEntries={setEntries} dailyGoal={dailyGoal} setDailyGoal={setDailyGoal} ready={ready} />
 
       <section className="hero">
         <div className="hero-copy">

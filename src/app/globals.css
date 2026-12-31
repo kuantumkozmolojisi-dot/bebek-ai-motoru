@@ -268,3 +268,8 @@ h1 em { color: #377456; font-style: normal; }
   .history-duration small { font-size: 8px; }
   .history-filter { margin-top: 4px; }
 }
+
+
+/* PWA install action */
+.pwa-install { position: fixed; z-index: 30; right: 16px; bottom: 16px; min-height: 42px; padding: 0 15px; border: 0; border-radius: 999px; color: #fff; background: #315f42; box-shadow: 0 7px 22px rgba(30, 65, 42, .22); font-size: 11px; font-weight: 800; }
+.pwa-install:focus-visible { outline: 3px solid #a8c9ad; outline-offset: 3px; }
