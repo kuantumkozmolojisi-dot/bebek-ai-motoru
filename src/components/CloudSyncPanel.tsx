@@ -407,8 +407,6 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     setStatusKind("neutral");
   }
 
-  const isPasswordForm = mode === "signup" || mode === "reset";
-
   return (
     <section className="sync-panel" aria-label="Hesap ve bulut yedekleme">
       <div className="sync-copy">
