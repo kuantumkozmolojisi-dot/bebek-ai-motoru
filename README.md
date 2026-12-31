@@ -8,6 +8,7 @@ TYT paragraf çalışmalarını hızlıca kaydetmek, süre/net performansını i
 - Boş soru sayısı ve netin otomatik hesaplanması
 - Kronometre, günlük hedef, çalışma serisi ve 28 günlük yoğunluk haritası
 - 7/30 gün ve tüm zamanlar için performans analizi
+- Paragraf soru türüne göre çalışma kaydı ve zayıf alan analizi
 - Kayıt arama, düzenleme, silme, CSV ve JSON yedekleme
 - PWA: ana ekrana yükleme ve daha önce açılmış uygulama kabuğunu çevrimdışı kullanma
 - İsteğe bağlı Supabase Auth ve kullanıcıya özel bulut yedekleme

@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import CloudSyncPanel from "../components/CloudSyncPanel";
+import { FOCUS_AREAS, isValidDateKey, normalizeFocus, type FocusArea } from "../lib/tracker";
 
 type Entry = {
   id: string;
@@ -13,6 +14,7 @@ type Entry = {
   durationSeconds: number;
   note: string;
   source?: string;
+  focus: FocusArea;
   updatedAt?: string;
 };
 
@@ -69,7 +71,7 @@ function normalizeEntries(raw: unknown): Entry[] {
     const durationSeconds = Number(item.durationSeconds);
     const date = typeof item.date === "string" ? item.date : "";
     if (
-      typeof item.id !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      typeof item.id !== "string" || !isValidDateKey(date) ||
       !Number.isInteger(questions) || questions < 1 ||
       !Number.isInteger(correct) || correct < 0 ||
       !Number.isInteger(wrong) || wrong < 0 || correct + wrong > questions ||
@@ -85,6 +87,7 @@ function normalizeEntries(raw: unknown): Entry[] {
       durationSeconds: Math.round(durationSeconds),
       note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
       source: typeof item.source === "string" ? item.source.slice(0, 80) : "",
+      focus: normalizeFocus(item.focus),
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : ""
     }];
   });
@@ -110,12 +113,14 @@ export default function Home() {
   const [seconds, setSeconds] = useState("0");
   const [note, setNote] = useState("");
   const [source, setSource] = useState("");
+  const [focus, setFocus] = useState<FocusArea>(FOCUS_AREAS[0]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [timerOn, setTimerOn] = useState(false);
   const [timerStart, setTimerStart] = useState(0);
   const [timerElapsed, setTimerElapsed] = useState(0);
   const [dailyGoal, setDailyGoal] = useState(30);
+  const [today, setToday] = useState(todayLocal());
   const [period, setPeriod] = useState<Period>("7");
   const [search, setSearch] = useState("");
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -148,8 +153,38 @@ export default function Home() {
   }, [dailyGoal, ready]);
 
   useEffect(() => {
+    const refreshDay = () => setToday(todayLocal());
+    const interval = window.setInterval(refreshDay, 60_000);
+    window.addEventListener("focus", refreshDay);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshDay);
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncFromAnotherTab = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) {
+        try {
+          const incoming = event.newValue ? normalizeEntries(JSON.parse(event.newValue)) : [];
+          setEntries((current) => JSON.stringify(current) === JSON.stringify(incoming) ? current : incoming);
+          setMessage("Başka bir sekmede güncellenen kayıtlar bu ekrana aktarıldı.");
+        } catch {
+          setMessage("Diğer sekmedeki kayıtlar okunamadı.");
+        }
+      }
+      if (event.key === GOAL_KEY && event.newValue) {
+        const nextGoal = Number(event.newValue);
+        if (Number.isInteger(nextGoal) && nextGoal >= 1 && nextGoal <= 500) setDailyGoal(nextGoal);
+      }
+    };
+    window.addEventListener("storage", syncFromAnotherTab);
+    return () => window.removeEventListener("storage", syncFromAnotherTab);
+  }, []);
+
+  useEffect(() => {
     if (!timerOn) return;
-    const interval = window.setInterval(() => setTimerElapsed(Math.floor((Date.now() - timerStart) / 1000)), 250);
+    const interval = window.setInterval(() => setTimerElapsed(Math.floor((Date.now() - timerStart) / 1000)), 1000);
     return () => window.clearInterval(interval);
   }, [timerOn, timerStart]);
 
@@ -164,7 +199,6 @@ export default function Home() {
   const totalSeconds = useMemo(() => entries.reduce((sum, item) => sum + item.durationSeconds, 0), [entries]);
   const accuracy = totalQuestions ? (totalCorrect / totalQuestions) * 100 : 0;
   const avgThirty = totalQuestions ? (totalSeconds / totalQuestions) * 30 : 0;
-  const today = todayLocal();
   const todayEntries = entries.filter((item) => item.date === today);
   const todayQuestions = todayEntries.reduce((sum, item) => sum + item.questions, 0);
   const todayNet = todayEntries.reduce((sum, item) => sum + netOf(item), 0);
@@ -225,15 +259,32 @@ export default function Home() {
   const periodNet = periodEntries.reduce((sum, item) => sum + netOf(item), 0);
   const periodAccuracy = periodQuestions ? periodCorrect / periodQuestions * 100 : 0;
   const periodTimePerQuestion = periodQuestions ? periodSeconds / periodQuestions : 0;
-  const bestAccuracy = entries.length ? [...entries].sort((a, b) => accuracyOf(b) - accuracyOf(a))[0] : null;
-  const fastestEntry = entries.length ? [...entries].sort((a, b) => a.durationSeconds / a.questions - b.durationSeconds / b.questions)[0] : null;
+  const bestAccuracy = periodEntries.length ? [...periodEntries].sort((a, b) => accuracyOf(b) - accuracyOf(a))[0] : null;
+  const fastestEntry = periodEntries.length ? [...periodEntries].sort((a, b) => a.durationSeconds / a.questions - b.durationSeconds / b.questions)[0] : null;
   const averageNetPerSet = periodEntries.length ? periodNet / periodEntries.length : 0;
-  const activeDaysLast30 = new Set(entries.filter((item) => item.date >= shiftDay(today, -29) && item.date <= today).map((item) => item.date)).size;
+  const activeDaysLast28 = new Set(entries.filter((item) => item.date >= shiftDay(today, -27) && item.date <= today).map((item) => item.date)).size;
+  const focusStats = useMemo(() => {
+    const grouped = new Map<FocusArea, { focus: FocusArea; sets: number; questions: number; correct: number; seconds: number }>();
+    for (const entry of periodEntries) {
+      const key = normalizeFocus(entry.focus);
+      const current = grouped.get(key) || { focus: key, sets: 0, questions: 0, correct: 0, seconds: 0 };
+      current.sets += 1;
+      current.questions += entry.questions;
+      current.correct += entry.correct;
+      current.seconds += entry.durationSeconds;
+      grouped.set(key, current);
+    }
+    return [...grouped.values()].sort((a, b) =>
+      (a.questions ? a.correct / a.questions : 0) - (b.questions ? b.correct / b.questions : 0)
+    );
+  }, [periodEntries]);
+  const weakestFocus = focusStats.find((item) => item.questions >= 5);
 
   const filteredHistory = sortedEntries.filter((item) => {
     const term = search.trim().toLocaleLowerCase("tr-TR");
     return !term || item.note.toLocaleLowerCase("tr-TR").includes(term) ||
-      (item.source || "").toLocaleLowerCase("tr-TR").includes(term) || item.date.includes(term);
+      (item.source || "").toLocaleLowerCase("tr-TR").includes(term) ||
+      item.focus.toLocaleLowerCase("tr-TR").includes(term) || item.date.includes(term);
   });
   const visibleHistory = showAllHistory ? filteredHistory : filteredHistory.slice(0, 30);
 
@@ -246,6 +297,7 @@ export default function Home() {
     setSeconds("0");
     setNote("");
     setSource("");
+    setFocus(FOCUS_AREAS[0]);
     setEditingId(null);
   }
 
@@ -254,13 +306,15 @@ export default function Home() {
     const q = Number(questions);
     const c = Number(correct);
     const w = Number(wrong);
-    const duration = Math.max(0, Number(minutes) || 0) * 60 + Math.max(0, Number(seconds) || 0);
-    if (!date || !Number.isInteger(q) || q <= 0 || !Number.isInteger(c) || !Number.isInteger(w) || c < 0 || w < 0 || c + w > q) {
+    const minuteValue = Number(minutes);
+    const secondValue = Number(seconds);
+    const duration = minuteValue * 60 + secondValue;
+    if (!isValidDateKey(date) || !Number.isInteger(q) || q <= 0 || !Number.isInteger(c) || !Number.isInteger(w) || c < 0 || w < 0 || c + w > q) {
       setMessage("Soru, doğru ve yanlış sayılarını kontrol et. Doğru + yanlış, toplam soruyu geçemez.");
       return;
     }
-    if (duration <= 0) {
-      setMessage("Çözüm süresini dakika ve saniye olarak gir veya kronometreyi kullan.");
+    if (!Number.isInteger(minuteValue) || minuteValue < 0 || minuteValue > 999 || !Number.isInteger(secondValue) || secondValue < 0 || secondValue > 59 || duration <= 0) {
+      setMessage("Süreyi 0–999 dakika ve 0–59 saniye aralığında gir veya kronometreyi kullan.");
       return;
     }
     const item: Entry = {
@@ -273,6 +327,7 @@ export default function Home() {
       durationSeconds: duration,
       note: note.trim(),
       source: source.trim(),
+      focus,
       updatedAt: new Date().toISOString()
     };
     if (editingId) {
@@ -295,6 +350,7 @@ export default function Home() {
     setSeconds(String(item.durationSeconds % 60));
     setNote(item.note);
     setSource(item.source || "");
+    setFocus(normalizeFocus(item.focus));
     setMessage("Kayıt düzenleme modunda.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -327,9 +383,9 @@ export default function Home() {
       return;
     }
     const rows = [
-      ["Tarih", "Kaynak", "Soru", "Dogru", "Yanlis", "Bos", "Net", "Sure (saniye)", "Soru basi sure", "Not"],
+      ["Tarih", "Kaynak", "Odak alanı", "Soru", "Dogru", "Yanlis", "Bos", "Net", "Sure (saniye)", "Soru basi sure", "Not"],
       ...sortedEntries.map((item) => [
-        item.date, item.source || "", String(item.questions), String(item.correct), String(item.wrong),
+        item.date, item.source || "", item.focus, String(item.questions), String(item.correct), String(item.wrong),
         String(item.blank), String(netOf(item).toFixed(2)), String(item.durationSeconds),
         String((item.durationSeconds / item.questions).toFixed(2)), item.note.replace(/"/g, '""')
       ])
@@ -342,7 +398,7 @@ export default function Home() {
   function exportJson() {
     const payload = {
       app: "Net Takibi",
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       dailyGoal,
       entries
@@ -365,7 +421,11 @@ export default function Home() {
         return;
       }
       const existingIds = new Set(entries.map((item) => item.id));
-      const uniqueIncoming = incoming.filter((item) => !existingIds.has(item.id));
+      const uniqueIncoming = incoming.filter((item) => {
+        if (existingIds.has(item.id)) return false;
+        existingIds.add(item.id);
+        return true;
+      });
       setEntries((current) => [...current, ...uniqueIncoming]);
       if (typeof payload.dailyGoal === "number" && Number.isInteger(payload.dailyGoal) && payload.dailyGoal >= 1 && payload.dailyGoal <= 500) {
         setDailyGoal(payload.dailyGoal);
@@ -456,7 +516,7 @@ export default function Home() {
           <div><span>7 günlük hedef</span><b>{weekQuestions} / {dailyGoal * 7} soru</b></div>
           <div className="goal-track slim"><i style={{ width: weekProgress + "%" }} /></div>
         </div>
-        <div className="heatmap-heading"><span>SON 28 GÜN</span><small>{activeDaysLast30} aktif gün · toplamda</small></div>
+        <div className="heatmap-heading"><span>SON 28 GÜN</span><small>{activeDaysLast28} aktif gün</small></div>
         <div className="heatmap" aria-label="Son 28 gün çalışma yoğunluğu">
           {heatmapDays.map((item) => <span key={item.key} className={"heat-cell heat-" + item.level} title={shortDate(item.key) + ": " + item.count + " soru"} />)}
         </div>
@@ -479,6 +539,12 @@ export default function Home() {
               <input id="source" type="text" maxLength={80} placeholder="Örn. 345 Paragraf · Test 4" value={source} onChange={(e) => setSource(e.target.value)} />
             </div>
             <div className="field">
+              <label htmlFor="focus">Çalıştığın soru türü</label>
+              <select id="focus" value={focus} onChange={(e) => setFocus(normalizeFocus(e.target.value))}>
+                {FOCUS_AREAS.map((area) => <option key={area} value={area}>{area}</option>)}
+              </select>
+            </div>
+            <div className="field">
               <label htmlFor="questions">Toplam soru sayısı</label>
               <div className="input-suffix"><input id="questions" type="number" min="1" step="1" value={questions} onChange={(e) => setQuestions(e.target.value)} required /><span>soru</span></div>
             </div>
@@ -496,9 +562,9 @@ export default function Home() {
             <div className="field">
               <div className="label-row"><label>Çözüm süresi</label><button type="button" className="timer-button" onClick={toggleTimer}>{timerOn ? "Ⅱ Durdur ve aktar" : "▶ Kronometre"}</button></div>
               <div className="time-inputs">
-                <div className="input-suffix"><input aria-label="Dakika" type="number" min="0" max="999" value={minutes} onChange={(e) => setMinutes(e.target.value)} disabled={timerOn} /><span>dk</span></div>
+                <div className="input-suffix"><input aria-label="Dakika" type="number" min="0" max="999" step="1" value={minutes} onChange={(e) => setMinutes(e.target.value)} disabled={timerOn} /><span>dk</span></div>
                 <b>:</b>
-                <div className="input-suffix"><input aria-label="Saniye" type="number" min="0" max="59" value={seconds} onChange={(e) => setSeconds(e.target.value)} disabled={timerOn} /><span>sn</span></div>
+                <div className="input-suffix"><input aria-label="Saniye" type="number" min="0" max="59" step="1" value={seconds} onChange={(e) => setSeconds(e.target.value)} disabled={timerOn} /><span>sn</span></div>
                 {timerOn && <div className="live-time">{formatClock(timerElapsed)}</div>}
               </div>
               {timerOn && <p className="timer-hint">Kronometre çalışıyor. Bitirdiğinde durdurup süreyi forma aktar.</p>}
@@ -571,6 +637,41 @@ export default function Home() {
           <div className="insight-card"><span>⚡ En hızlı soru çözümü</span><b>{fastestEntry ? formatDuration(fastestEntry.durationSeconds / fastestEntry.questions) : "—"}</b><small>{fastestEntry ? shortDate(fastestEntry.date) + " · " + fastestEntry.questions + " soru" : "Henüz kayıt yok"}</small></div>
           <div className="insight-card"><span>📅 Son 7 gün neti</span><b>{formatNet(weekNet)}</b><small>{weekQuestions} soru çözüldü</small></div>
         </div>
+        <div className="focus-analysis">
+          <div className="focus-analysis-heading">
+            <div><div className="eyebrow">SORU TÜRÜNE GÖRE</div><h3>Odak alanı analizi</h3></div>
+            <small>Seçili dönemdeki kayıtların</small>
+          </div>
+          {focusStats.length ? (
+            <div className="focus-stats-list">
+              {focusStats.map((item) => {
+                const rate = item.questions ? item.correct / item.questions * 100 : 0;
+                return (
+                  <div className="focus-stat-row" key={item.focus}>
+                    <div className="focus-stat-copy">
+                      <b>{item.focus}</b>
+                      <small>{item.sets} set · {item.questions} soru · {formatDuration(item.seconds / item.questions)} / soru</small>
+                    </div>
+                    <div className="focus-stat-result">
+                      <div className="focus-stat-track" role="img" aria-label={`Doğruluk yüzde ${rate.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`}>
+                        <i style={{ width: rate + "%" }} />
+                      </div>
+                      <strong>%{rate.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</strong>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="focus-empty">Bu dönemde soru türü analizi oluşturacak kayıt henüz yok.</div>
+          )}
+          {weakestFocus && (
+            <p className="focus-analysis-note">
+              En az 5 soruluk örneklemde en düşük doğruluk: <b>{weakestFocus.focus}</b>.
+              Bu alanı sonraki çalışmalarda ayrıca takip edebilirsin.
+            </p>
+          )}
+        </div>
       </section>
 
       <section className="panel history-panel" id="gecmis">
@@ -599,7 +700,7 @@ export default function Home() {
             <div className="history-labels"><span>TARİH / SET</span><span>DOĞRU · YANLIŞ · BOŞ</span><span>SÜRE</span><span>NET</span><span /></div>
             {visibleHistory.map((item) => (
               <article className="history-row" key={item.id}>
-                <div className="history-date"><b>{shortDate(item.date)}</b><small>{item.source || item.questions + " soru"}</small></div>
+                <div className="history-date"><b>{shortDate(item.date)}</b><small>{item.source || item.questions + " soru"}</small><small className="history-focus">{item.focus}</small></div>
                 <div className="answer-counts"><b>{item.correct}</b><span>·</span><b className="wrong-text">{item.wrong}</b><span>·</span><span>{item.blank}</span></div>
                 <div className="history-duration"><span>{formatDuration(item.durationSeconds)}</span><small>{formatDuration(item.durationSeconds / item.questions)} / soru</small></div>
                 <div className="history-net">{formatNet(netOf(item))}</div>

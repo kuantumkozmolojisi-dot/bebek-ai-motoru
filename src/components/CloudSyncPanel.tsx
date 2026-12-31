@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "../lib/supabase";
+import { isValidDateKey, normalizeFocus, type FocusArea } from "../lib/tracker";
 
 type Entry = {
   id: string;
@@ -15,6 +16,7 @@ type Entry = {
   durationSeconds: number;
   note: string;
   source?: string;
+  focus: FocusArea;
   updatedAt?: string;
 };
 
@@ -38,7 +40,7 @@ function cleanCloudEntries(raw: unknown): Entry[] {
     const wrong = Number(item.wrong);
     const durationSeconds = Number(item.durationSeconds);
     const date = typeof item.date === "string" ? item.date : "";
-    const validDate = date.length === 10 && date[4] === "-" && date[7] === "-";
+    const validDate = isValidDateKey(date);
     if (
       typeof item.id !== "string" || !validDate ||
       !Number.isInteger(questions) || questions < 1 ||
@@ -57,6 +59,7 @@ function cleanCloudEntries(raw: unknown): Entry[] {
       durationSeconds: Math.round(durationSeconds),
       note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
       source: typeof item.source === "string" ? item.source.slice(0, 80) : "",
+      focus: normalizeFocus(item.focus),
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : ""
     }];
   });
