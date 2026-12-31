@@ -1,4 +1,4 @@
-# Paragraf Takip
+# Net Takibi
 
 TYT paragraf çalışmalarını hızlıca kaydetmek, süre/net performansını izlemek ve çalışmalarını cihazlar arasında eşitlemek için hazırlanmış mobil uyumlu bir PWA.
 
