@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type Entry = {
   id: string;
@@ -11,36 +11,89 @@ type Entry = {
   blank: number;
   durationSeconds: number;
   note: string;
+  source?: string;
 };
 
+type Period = "7" | "30" | "all";
 const STORAGE_KEY = "paragraf-takip-records-v1";
+const GOAL_KEY = "paragraf-takip-daily-goal-v1";
 
 function todayLocal() {
   const d = new Date();
+  return dayKey(d);
+}
+function dayKey(d: Date) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
-
+function parseDay(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+function shiftDay(value: string, amount: number) {
+  const d = parseDay(value);
+  d.setDate(d.getDate() + amount);
+  return dayKey(d);
+}
 function netOf(entry: Pick<Entry, "correct" | "wrong">) {
   return entry.correct - entry.wrong / 4;
 }
-
+function accuracyOf(entry: Pick<Entry, "questions" | "correct">) {
+  return entry.questions ? (entry.correct / entry.questions) * 100 : 0;
+}
 function formatNet(value: number) {
   return value.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-
 function formatDuration(seconds: number) {
   const safe = Math.max(0, Math.round(seconds));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return mins + " dk " + String(secs).padStart(2, "0") + " sn";
 }
-
-function shortDate(value: string) {
-  return new Date(value + "T12:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+function formatClock(seconds: number) {
+  const safe = Math.max(0, Math.floor(seconds));
+  return String(Math.floor(safe / 60)).padStart(2, "0") + ":" + String(safe % 60).padStart(2, "0");
 }
-
-function dayKey(d: Date) {
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+function shortDate(value: string) {
+  return parseDay(value).toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+}
+function normalizeEntries(raw: unknown): Entry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((value): Entry[] => {
+    if (!value || typeof value !== "object") return [];
+    const item = value as Record<string, unknown>;
+    const questions = Number(item.questions);
+    const correct = Number(item.correct);
+    const wrong = Number(item.wrong);
+    const durationSeconds = Number(item.durationSeconds);
+    const date = typeof item.date === "string" ? item.date : "";
+    if (
+      typeof item.id !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isInteger(questions) || questions < 1 ||
+      !Number.isInteger(correct) || correct < 0 ||
+      !Number.isInteger(wrong) || wrong < 0 || correct + wrong > questions ||
+      !Number.isFinite(durationSeconds) || durationSeconds <= 0
+    ) return [];
+    return [{
+      id: item.id,
+      date,
+      questions,
+      correct,
+      wrong,
+      blank: questions - correct - wrong,
+      durationSeconds: Math.round(durationSeconds),
+      note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
+      source: typeof item.source === "string" ? item.source.slice(0, 80) : ""
+    }];
+  });
+}
+function downloadFile(fileName: string, content: BlobPart, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function Home() {
@@ -53,19 +106,24 @@ export default function Home() {
   const [minutes, setMinutes] = useState("35");
   const [seconds, setSeconds] = useState("0");
   const [note, setNote] = useState("");
+  const [source, setSource] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [timerOn, setTimerOn] = useState(false);
   const [timerStart, setTimerStart] = useState(0);
   const [timerElapsed, setTimerElapsed] = useState(0);
+  const [dailyGoal, setDailyGoal] = useState(30);
+  const [period, setPeriod] = useState<Period>("7");
+  const [search, setSearch] = useState("");
+  const [showAllHistory, setShowAllHistory] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Entry[];
-        if (Array.isArray(parsed)) setEntries(parsed);
-      }
+      if (raw) setEntries(normalizeEntries(JSON.parse(raw)));
+      const savedGoal = Number(window.localStorage.getItem(GOAL_KEY));
+      if (Number.isInteger(savedGoal) && savedGoal >= 1 && savedGoal <= 500) setDailyGoal(savedGoal);
     } catch {
       setMessage("Kayıtlar okunamadı. Tarayıcı depolamasını kontrol et.");
     }
@@ -74,8 +132,17 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    if (!ready) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    } catch {
+      setMessage("Tarayıcı depolama alanı dolu olabilir. JSON yedeği indirmeni öneririm.");
+    }
   }, [entries, ready]);
+
+  useEffect(() => {
+    if (ready) window.localStorage.setItem(GOAL_KEY, String(dailyGoal));
+  }, [dailyGoal, ready]);
 
   useEffect(() => {
     if (!timerOn) return;
@@ -87,7 +154,6 @@ export default function Home() {
     () => [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)),
     [entries]
   );
-
   const totalNet = useMemo(() => entries.reduce((sum, item) => sum + netOf(item), 0), [entries]);
   const totalQuestions = useMemo(() => entries.reduce((sum, item) => sum + item.questions, 0), [entries]);
   const totalCorrect = useMemo(() => entries.reduce((sum, item) => sum + item.correct, 0), [entries]);
@@ -95,8 +161,11 @@ export default function Home() {
   const totalSeconds = useMemo(() => entries.reduce((sum, item) => sum + item.durationSeconds, 0), [entries]);
   const accuracy = totalQuestions ? (totalCorrect / totalQuestions) * 100 : 0;
   const avgThirty = totalQuestions ? (totalSeconds / totalQuestions) * 30 : 0;
-  const todayEntries = entries.filter((item) => item.date === todayLocal());
+  const today = todayLocal();
+  const todayEntries = entries.filter((item) => item.date === today);
+  const todayQuestions = todayEntries.reduce((sum, item) => sum + item.questions, 0);
   const todayNet = todayEntries.reduce((sum, item) => sum + netOf(item), 0);
+  const todaySeconds = todayEntries.reduce((sum, item) => sum + item.durationSeconds, 0);
 
   const previewQuestions = Math.max(0, Number(questions) || 0);
   const previewCorrect = Math.max(0, Number(correct) || 0);
@@ -105,23 +174,65 @@ export default function Home() {
   const previewNet = previewCorrect - previewWrong / 4;
   const inputError = previewQuestions <= 0 || previewCorrect + previewWrong > previewQuestions || previewCorrect < 0 || previewWrong < 0;
 
-  const lastSevenDays = useMemo(() => {
-    const today = new Date();
-    return Array.from({ length: 7 }, (_, index) => {
-      const d = new Date(today);
-      d.setDate(today.getDate() - (6 - index));
-      const key = dayKey(d);
-      const dayEntries = entries.filter((item) => item.date === key);
-      return {
-        key,
-        label: d.toLocaleDateString("tr-TR", { weekday: "short" }).replace(".", ""),
-        net: dayEntries.reduce((sum, item) => sum + netOf(item), 0),
-        count: dayEntries.length
-      };
-    });
-  }, [entries]);
-
+  const lastSevenDays = useMemo(() => Array.from({ length: 7 }, (_, index) => {
+    const key = shiftDay(today, index - 6);
+    const dayEntries = entries.filter((item) => item.date === key);
+    return {
+      key,
+      label: parseDay(key).toLocaleDateString("tr-TR", { weekday: "short" }).replace(".", ""),
+      net: dayEntries.reduce((sum, item) => sum + netOf(item), 0),
+      count: dayEntries.length,
+      questions: dayEntries.reduce((sum, item) => sum + item.questions, 0)
+    };
+  }), [entries, today]);
+  const weekQuestions = lastSevenDays.reduce((sum, item) => sum + item.questions, 0);
+  const weekNet = lastSevenDays.reduce((sum, item) => sum + item.net, 0);
   const maxChartNet = Math.max(1, ...lastSevenDays.map((item) => item.net));
+  const todayProgress = Math.min(100, (todayQuestions / dailyGoal) * 100);
+  const weekProgress = Math.min(100, (weekQuestions / (dailyGoal * 7)) * 100);
+
+  const streak = useMemo(() => {
+    const activeDates = new Set(entries.map((item) => item.date));
+    let cursor = activeDates.has(today) ? today : shiftDay(today, -1);
+    if (!activeDates.has(cursor)) return 0;
+    let count = 0;
+    while (activeDates.has(cursor)) {
+      count += 1;
+      cursor = shiftDay(cursor, -1);
+    }
+    return count;
+  }, [entries, today]);
+
+  const heatmapDays = useMemo(() => Array.from({ length: 28 }, (_, index) => {
+    const key = shiftDay(today, index - 27);
+    const count = entries.filter((item) => item.date === key).reduce((sum, item) => sum + item.questions, 0);
+    const level = count === 0 ? 0 : count < dailyGoal * 0.5 ? 1 : count < dailyGoal ? 2 : 3;
+    return { key, count, level };
+  }), [entries, today, dailyGoal]);
+
+  const periodEntries = useMemo(() => {
+    if (period === "all") return entries;
+    const cutoff = shiftDay(today, period === "7" ? -6 : -29);
+    return entries.filter((item) => item.date >= cutoff && item.date <= today);
+  }, [entries, period, today]);
+  const periodQuestions = periodEntries.reduce((sum, item) => sum + item.questions, 0);
+  const periodCorrect = periodEntries.reduce((sum, item) => sum + item.correct, 0);
+  const periodWrong = periodEntries.reduce((sum, item) => sum + item.wrong, 0);
+  const periodSeconds = periodEntries.reduce((sum, item) => sum + item.durationSeconds, 0);
+  const periodNet = periodEntries.reduce((sum, item) => sum + netOf(item), 0);
+  const periodAccuracy = periodQuestions ? periodCorrect / periodQuestions * 100 : 0;
+  const periodTimePerQuestion = periodQuestions ? periodSeconds / periodQuestions : 0;
+  const bestAccuracy = entries.length ? [...entries].sort((a, b) => accuracyOf(b) - accuracyOf(a))[0] : null;
+  const fastestEntry = entries.length ? [...entries].sort((a, b) => a.durationSeconds / a.questions - b.durationSeconds / b.questions)[0] : null;
+  const averageNetPerSet = periodEntries.length ? periodNet / periodEntries.length : 0;
+  const activeDaysLast30 = new Set(entries.filter((item) => item.date >= shiftDay(today, -29) && item.date <= today).map((item) => item.date)).size;
+
+  const filteredHistory = sortedEntries.filter((item) => {
+    const term = search.trim().toLocaleLowerCase("tr-TR");
+    return !term || item.note.toLocaleLowerCase("tr-TR").includes(term) ||
+      (item.source || "").toLocaleLowerCase("tr-TR").includes(term) || item.date.includes(term);
+  });
+  const visibleHistory = showAllHistory ? filteredHistory : filteredHistory.slice(0, 30);
 
   function resetForm() {
     setDate(todayLocal());
@@ -131,6 +242,7 @@ export default function Home() {
     setMinutes("0");
     setSeconds("0");
     setNote("");
+    setSource("");
     setEditingId(null);
   }
 
@@ -156,7 +268,8 @@ export default function Home() {
       wrong: w,
       blank: q - c - w,
       durationSeconds: duration,
-      note: note.trim()
+      note: note.trim(),
+      source: source.trim()
     };
     if (editingId) {
       setEntries((current) => current.map((old) => old.id === editingId ? item : old));
@@ -177,6 +290,7 @@ export default function Home() {
     setMinutes(String(Math.floor(item.durationSeconds / 60)));
     setSeconds(String(item.durationSeconds % 60));
     setNote(item.note);
+    setSource(item.source || "");
     setMessage("Kayıt düzenleme modunda.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -209,26 +323,55 @@ export default function Home() {
       return;
     }
     const rows = [
-      ["Tarih", "Soru", "Dogru", "Yanlis", "Bos", "Net", "Sure (saniye)", "Not"],
+      ["Tarih", "Kaynak", "Soru", "Dogru", "Yanlis", "Bos", "Net", "Sure (saniye)", "Soru basi sure", "Not"],
       ...sortedEntries.map((item) => [
-        item.date,
-        String(item.questions),
-        String(item.correct),
-        String(item.wrong),
-        String(item.blank),
-        String(netOf(item).toFixed(2)),
-        String(item.durationSeconds),
-        item.note.replace(/"/g, '""')
+        item.date, item.source || "", String(item.questions), String(item.correct), String(item.wrong),
+        String(item.blank), String(netOf(item).toFixed(2)), String(item.durationSeconds),
+        String((item.durationSeconds / item.questions).toFixed(2)), item.note.replace(/"/g, '""')
       ])
     ];
-    const csv = "\uFEFF" + rows.map((row) => row.map((cell) => '"' + cell + '"').join(";")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "paragraf-kayitlarim.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    const csv = "\uFEFF" + rows.map((row) => row.map((cell) => '"' + cell.replace(/"/g, '""') + '"').join(";")).join("\n");
+    downloadFile("paragraf-kayitlarim.csv", csv, "text/csv;charset=utf-8");
+    setMessage("CSV dosyan hazırlandı.");
+  }
+
+  function exportJson() {
+    const payload = {
+      app: "Paragraf Takip",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      dailyGoal,
+      entries
+    };
+    downloadFile("paragraf-takip-yedek.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+    setMessage("Tam yedek dosyan indirildi.");
+  }
+
+  async function importJson(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : { entries: parsed };
+      const incoming = normalizeEntries(payload.entries);
+      if (!incoming.length) {
+        setMessage("Bu dosyada içe aktarılabilecek geçerli kayıt bulunamadı.");
+        return;
+      }
+      const existingIds = new Set(entries.map((item) => item.id));
+      const uniqueIncoming = incoming.filter((item) => !existingIds.has(item.id));
+      setEntries((current) => [...current, ...uniqueIncoming]);
+      if (typeof payload.dailyGoal === "number" && Number.isInteger(payload.dailyGoal) && payload.dailyGoal >= 1 && payload.dailyGoal <= 500) {
+        setDailyGoal(payload.dailyGoal);
+      }
+      setMessage(uniqueIncoming.length + " yeni kayıt içe aktarıldı. Aynı kimlikteki kayıtlar atlandı.");
+    } catch {
+      setMessage("Yedek dosyası okunamadı. Geçerli bir Paragraf Takip JSON dosyası seç.");
+    } finally {
+      event.target.value = "";
+    }
   }
 
   return (
@@ -248,8 +391,8 @@ export default function Home() {
           <p>Çözdüğün paragraf setlerini kaydet. Süreni, netini ve gelişimini tek ekranda gör.</p>
           <div className="hero-chips">
             <span>✓ Otomatik net hesabı</span>
-            <span>◷ Süre takibi</span>
-            <span>↗ Gelişim grafiği</span>
+            <span>◷ Soru başı süre</span>
+            <span>↗ Gelişim ve hedef takibi</span>
           </div>
         </div>
         <div className="hero-visual" aria-hidden="true">
@@ -257,8 +400,8 @@ export default function Home() {
           <div className="visual-orbit orbit-two" />
           <div className="visual-card">
             <div className="visual-card-top"><span>BUGÜNÜN HEDEFİ</span><span className="mini-dot">●</span></div>
-            <div className="visual-number">30<span> soru</span></div>
-            <div className="visual-progress"><i /></div>
+            <div className="visual-number">{todayQuestions}<span> / {dailyGoal} soru</span></div>
+            <div className="visual-progress"><i style={{ width: todayProgress + "%" }} /></div>
             <div className="visual-foot"><span>İstikrar, hızdan önce gelir.</span><b>↗</b></div>
           </div>
           <div className="floating-score"><span>NET</span><b>{formatNet(todayNet)}</b><small>bugün</small></div>
@@ -288,6 +431,32 @@ export default function Home() {
         </article>
       </section>
 
+      <section className="panel goal-panel">
+        <div className="goal-heading">
+          <div><div className="eyebrow">İSTİKRAR TAKİBİ</div><h2>Günlük çalışma hedefin</h2></div>
+          <div className="goal-streak"><span>🔥</span><b>{streak} gün</b><small>çalışma serisi</small></div>
+        </div>
+        <div className="goal-controls">
+          <div className="goal-progress-block">
+            <div className="goal-numbers"><strong>{todayQuestions} <span>/ {dailyGoal}</span></strong><small>{Math.max(0, dailyGoal - todayQuestions)} soru kaldı</small></div>
+            <div className="goal-track"><i style={{ width: todayProgress + "%" }} /></div>
+            <div className="goal-caption">{todayProgress >= 100 ? "Günlük hedef tamamlandı. Harika iş!" : "Bugünkü hedefine doğru ilerliyorsun."}</div>
+          </div>
+          <label className="goal-setting">Günlük hedef
+            <span><input type="number" min="1" max="500" step="1" value={dailyGoal} onChange={(e) => setDailyGoal(Math.min(500, Math.max(1, Number(e.target.value) || 1)))} /><small>soru</small></span>
+          </label>
+        </div>
+        <div className="week-goal">
+          <div><span>7 günlük hedef</span><b>{weekQuestions} / {dailyGoal * 7} soru</b></div>
+          <div className="goal-track slim"><i style={{ width: weekProgress + "%" }} /></div>
+        </div>
+        <div className="heatmap-heading"><span>SON 28 GÜN</span><small>{activeDaysLast30} aktif gün · toplamda</small></div>
+        <div className="heatmap" aria-label="Son 28 gün çalışma yoğunluğu">
+          {heatmapDays.map((item) => <span key={item.key} className={"heat-cell heat-" + item.level} title={shortDate(item.key) + ": " + item.count + " soru"} />)}
+        </div>
+        <div className="heatmap-legend"><span>Daha az</span><i className="heat-cell heat-0" /><i className="heat-cell heat-1" /><i className="heat-cell heat-2" /><i className="heat-cell heat-3" /><span>Daha çok</span></div>
+      </section>
+
       <div className="content-grid">
         <section className="panel entry-panel" id="kayit">
           <div className="section-heading">
@@ -298,6 +467,10 @@ export default function Home() {
             <div className="field">
               <label htmlFor="date">Çalışma tarihi</label>
               <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="source">Kaynak / set adı <span className="optional">(isteğe bağlı)</span></label>
+              <input id="source" type="text" maxLength={80} placeholder="Örn. 345 Paragraf · Test 4" value={source} onChange={(e) => setSource(e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="questions">Toplam soru sayısı</label>
@@ -320,8 +493,9 @@ export default function Home() {
                 <div className="input-suffix"><input aria-label="Dakika" type="number" min="0" max="999" value={minutes} onChange={(e) => setMinutes(e.target.value)} disabled={timerOn} /><span>dk</span></div>
                 <b>:</b>
                 <div className="input-suffix"><input aria-label="Saniye" type="number" min="0" max="59" value={seconds} onChange={(e) => setSeconds(e.target.value)} disabled={timerOn} /><span>sn</span></div>
-                {timerOn && <div className="live-time">{formatDuration(timerElapsed)}</div>}
+                {timerOn && <div className="live-time">{formatClock(timerElapsed)}</div>}
               </div>
+              {timerOn && <p className="timer-hint">Kronometre çalışıyor. Bitirdiğinde durdurup süreyi forma aktar.</p>}
             </div>
             <div className="net-preview">
               <div><span>BU ÇALIŞMANIN NETİ</span><small>Doğru − (Yanlış ÷ 4)</small></div>
@@ -337,7 +511,7 @@ export default function Home() {
             </button>
             {editingId && <button className="cancel-button" type="button" onClick={resetForm}>Düzenlemeyi iptal et</button>}
           </form>
-          <p className="formula-note">Net hesabı ÖSYM standardıyla yapılır: 4 yanlış, 1 doğruyu götürür.</p>
+          <p className="formula-note">Net hesabı: doğru − (yanlış ÷ 4). Soru başı süre, toplam sürenin soru sayısına bölünmesiyle hesaplanır.</p>
         </section>
 
         <div className="right-column">
@@ -351,7 +525,7 @@ export default function Home() {
                 <div className="chart-column" key={item.key}>
                   <div className="bar-wrap">
                     {item.count > 0 && <span className="bar-value">{formatNet(item.net)}</span>}
-                    <div className={"bar " + (item.count ? "bar-active" : "")} style={{ height: item.count ? Math.max(8, (item.net / maxChartNet) * 100) + "%" : "5px" }} />
+                    <div className={"bar " + (item.count ? "bar-active" : "")} style={{ height: item.count ? Math.max(5, (Math.max(0, item.net) / maxChartNet) * 100) + "%" : "5px" }} />
                   </div>
                   <span className="bar-label">{item.label}</span>
                 </div>
@@ -364,32 +538,64 @@ export default function Home() {
             <div className="eyebrow">BUGÜNÜN ÖZETİ</div>
             <div className="today-line"><span>Bugünkü çalışma</span><b>{todayEntries.length} set</b></div>
             <div className="today-line"><span>Bugünkü net</span><b className="today-net">{formatNet(todayNet)}</b></div>
-            <div className="today-line"><span>Geçen süre</span><b>{formatDuration(todayEntries.reduce((sum, item) => sum + item.durationSeconds, 0))}</b></div>
-            <div className="encourage">{todayEntries.length ? "Güzel iş. İstikrarını koru." : "Bugün ilk setini kaydetmeye ne dersin?"}</div>
+            <div className="today-line"><span>Geçen süre</span><b>{formatDuration(todaySeconds)}</b></div>
+            <div className="today-line"><span>Soru başı süre</span><b>{todayQuestions ? formatDuration(todaySeconds / todayQuestions) : "—"}</b></div>
+            <div className="encourage">{todayProgress >= 100 ? "Bugünün hedefini tamamladın. Tebrikler!" : todayEntries.length ? "Güzel iş. İstikrarını koru." : "Bugün ilk setini kaydetmeye ne dersin?"}</div>
           </section>
         </div>
       </div>
 
+      <section className="panel analytics-panel">
+        <div className="section-heading history-heading">
+          <div><div className="eyebrow">PERFORMANS ANALİZİ</div><h2>Çalışmalarını karşılaştır</h2></div>
+          <div className="period-switch" role="group" aria-label="Analiz dönemi">
+            <button type="button" className={period === "7" ? "selected" : ""} onClick={() => setPeriod("7")}>7 gün</button>
+            <button type="button" className={period === "30" ? "selected" : ""} onClick={() => setPeriod("30")}>30 gün</button>
+            <button type="button" className={period === "all" ? "selected" : ""} onClick={() => setPeriod("all")}>Tümü</button>
+          </div>
+        </div>
+        <div className="analysis-grid">
+          <div className="analysis-item"><span>Bu dönemin neti</span><b>{formatNet(periodNet)}</b><small>{periodEntries.length} çalışma seti</small></div>
+          <div className="analysis-item"><span>Doğruluk oranı</span><b>%{periodAccuracy.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</b><small>{periodCorrect} doğru · {periodWrong} yanlış</small></div>
+          <div className="analysis-item"><span>Soru başına süre</span><b>{periodQuestions ? formatDuration(periodTimePerQuestion) : "—"}</b><small>Bir soruda ortalama</small></div>
+          <div className="analysis-item"><span>Set başına net</span><b>{periodEntries.length ? formatNet(averageNetPerSet) : "—"}</b><small>Seçili dönemin ortalaması</small></div>
+        </div>
+        <div className="insight-grid">
+          <div className="insight-card"><span>🏅 En yüksek doğruluk</span><b>{bestAccuracy ? "%" + accuracyOf(bestAccuracy).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "—"}</b><small>{bestAccuracy ? shortDate(bestAccuracy.date) + " · " + bestAccuracy.questions + " soru" : "Henüz kayıt yok"}</small></div>
+          <div className="insight-card"><span>⚡ En hızlı soru çözümü</span><b>{fastestEntry ? formatDuration(fastestEntry.durationSeconds / fastestEntry.questions) : "—"}</b><small>{fastestEntry ? shortDate(fastestEntry.date) + " · " + fastestEntry.questions + " soru" : "Henüz kayıt yok"}</small></div>
+          <div className="insight-card"><span>📅 Son 7 gün neti</span><b>{formatNet(weekNet)}</b><small>{weekQuestions} soru çözüldü</small></div>
+        </div>
+      </section>
+
       <section className="panel history-panel" id="gecmis">
         <div className="section-heading history-heading">
           <div><div className="eyebrow">ÇALIŞMA GEÇMİŞİ</div><h2>Son kayıtların</h2></div>
-          <button className="export-button" onClick={exportCsv} type="button">↓ CSV dışa aktar</button>
+          <div className="history-actions">
+            <button className="export-button" onClick={exportCsv} type="button">↓ CSV</button>
+            <button className="export-button" onClick={exportJson} type="button">↓ JSON yedek</button>
+            <button className="export-button" onClick={() => importRef.current?.click()} type="button">↑ Yedekten yükle</button>
+            <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={importJson} />
+          </div>
         </div>
         {message && <div className="notice" role="status"><span>{message}</span><button onClick={() => setMessage("")} aria-label="Bildirimi kapat">×</button></div>}
-        {!ready ? <div className="empty-state">Kayıtlar yükleniyor…</div> : sortedEntries.length === 0 ? (
+        <div className="history-filter">
+          <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); setShowAllHistory(false); }} placeholder="Kaynak, not veya tarih ara..." aria-label="Kayıtlarda ara" />
+          <span>{filteredHistory.length} kayıt</span>
+        </div>
+        {!ready ? <div className="empty-state">Kayıtlar yükleniyor…</div> : filteredHistory.length === 0 ? (
           <div className="empty-state">
             <span className="empty-icon">▤</span>
-            <b>Henüz kayıt yok.</b>
-            <p>İlk paragraf setini eklediğinde gelişimin burada görünecek.</p>
+            <b>{entries.length ? "Aramana uygun kayıt yok." : "Henüz kayıt yok."}</b>
+            <p>{entries.length ? "Başka bir kaynak, not veya tarih ara." : "İlk paragraf setini eklediğinde gelişimin burada görünecek."}</p>
           </div>
         ) : (
           <div className="history-list">
             <div className="history-labels"><span>TARİH / SET</span><span>DOĞRU · YANLIŞ · BOŞ</span><span>SÜRE</span><span>NET</span><span /></div>
-            {sortedEntries.slice(0, 30).map((item) => (
+            {visibleHistory.map((item) => (
               <article className="history-row" key={item.id}>
-                <div className="history-date"><b>{shortDate(item.date)}</b><small>{item.questions} soru</small></div>
+                <div className="history-date"><b>{shortDate(item.date)}</b><small>{item.source || item.questions + " soru"}</small></div>
                 <div className="answer-counts"><b>{item.correct}</b><span>·</span><b className="wrong-text">{item.wrong}</b><span>·</span><span>{item.blank}</span></div>
-                <div className="history-duration">{formatDuration(item.durationSeconds)}</div>
+                <div className="history-duration"><span>{formatDuration(item.durationSeconds)}</span><small>{formatDuration(item.durationSeconds / item.questions)} / soru</small></div>
                 <div className="history-net">{formatNet(netOf(item))}</div>
                 <div className="row-actions">
                   <button type="button" onClick={() => editEntry(item)} aria-label="Kaydı düzenle">✎</button>
@@ -398,14 +604,15 @@ export default function Home() {
                 {item.note && <p className="history-note">{item.note}</p>}
               </article>
             ))}
-            {sortedEntries.length > 30 && <p className="more-note">Son 30 kayıt gösteriliyor. CSV dışa aktar ile tüm kayıtlarını alabilirsin.</p>}
+            {filteredHistory.length > 30 && !showAllHistory && <button className="show-more" type="button" onClick={() => setShowAllHistory(true)}>Tüm {filteredHistory.length} kaydı göster</button>}
+            {showAllHistory && filteredHistory.length > 30 && <button className="show-more" type="button" onClick={() => setShowAllHistory(false)}>Son 30 kayda dön</button>}
           </div>
         )}
       </section>
 
       <footer className="footer">
         <div className="brand footer-brand"><span className="brand-mark">p.</span><span>paragraf<span className="brand-light">takip</span></span></div>
-        <p>Kayıtların bu cihazın tarayıcısında saklanır. Başka cihazlarla otomatik eşitlenmez.</p>
+        <p>Kayıtların bu cihazın tarayıcısında saklanır. Düzenli olarak JSON yedeği indir.</p>
         <span>Netini gör. Gelişimini takip et.</span>
       </footer>
     </main>
