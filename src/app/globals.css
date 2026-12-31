@@ -452,3 +452,58 @@ h1 em { color: #377456; font-style: normal; }
   .sync-field input { height: 45px; }
   .sync-actions { gap: 8px; }
 }
+
+
+/* Auth recovery and confirmation controls */
+.sync-form-heading {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 1px 4px;
+}
+.sync-form-heading b { color: #355541; font-size: 13px; }
+.sync-form-heading span { color: #8a988e; font-size: 10px; line-height: 1.5; }
+.sync-form-links {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  margin-top: -5px;
+}
+.sync-form-links button, .sync-mode-back {
+  padding: 3px 0;
+  border: 0;
+  color: #4c805e;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 750;
+}
+.sync-form-links button:hover, .sync-mode-back:hover { color: #275b3b; text-decoration: underline; }
+.sync-confirmation-box {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid #efe4ce;
+  border-radius: 9px;
+  color: #846638;
+  background: #fffaf0;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.sync-confirmation-box button {
+  padding: 0;
+  border: 0;
+  color: #527b55;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 800;
+  text-align: left;
+}
+.sync-confirmation-box button:disabled { cursor: not-allowed; opacity: .5; }
+.sync-mode-back { align-self: center; font-weight: 700; }
+@media (max-width: 520px) {
+  .sync-form-heading, .sync-form-links, .sync-confirmation-box { grid-column: 1; }
+}
