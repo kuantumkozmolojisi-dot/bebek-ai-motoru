@@ -111,7 +111,7 @@ function authErrorMessage(error: unknown) {
 function authRedirectUrl() {
   if (typeof window === "undefined") return undefined;
 
-  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\\/+$/, "");
+  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
   if (configuredSiteUrl) return configuredSiteUrl;
 
   const isLocalDevelopment =
