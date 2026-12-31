@@ -123,7 +123,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     setStatusKind("neutral");
 
     async function loadCloud() {
-      const { data, error } = await client
+      const { data, error } = await client!
         .from("paragraph_tracker_data")
         .select("entries,daily_goal")
         .eq("user_id", userId)
@@ -157,7 +157,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     const timer = window.setTimeout(async () => {
       setStatus("Buluta kaydediliyor…");
       setStatusKind("neutral");
-      const { error } = await client
+      const { error } = await client!
         .from("paragraph_tracker_data")
         .upsert({
           user_id: userId,
