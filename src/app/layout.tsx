@@ -2,10 +2,10 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Paragraf Takip | Netini ve hızını ölç",
-  description: "Paragraf çalışma sürelerini, doğru ve yanlış sayılarını, netlerini ve gelişimini takip et.",
-  applicationName: "Paragraf Takip",
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "Paragraf Takip" }
+  title: "Net Takibi | Netini ve hızını ölç",
+  description: "TYT paragraf çalışmalarını, sürelerini, netlerini ve gelişimini tek yerden takip et.",
+  applicationName: "Net Takibi",
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "Net Takibi" }
 };
 
 export const viewport: Viewport = {
