@@ -71,6 +71,16 @@ function mergeEntries(local: Entry[], remote: Entry[]) {
   return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 
+function authErrorMessage(error: unknown) {
+  const raw = error instanceof Error ? error.message : "İşlem tamamlanamadı. Tekrar dene.";
+  const value = raw.toLocaleLowerCase("en-US");
+  if (value.includes("invalid login credentials")) return "E-posta adresi veya şifre hatalı. Bilgilerini kontrol et.";
+  if (value.includes("already registered") || value.includes("user already exists")) return "Bu e-posta adresiyle bir hesap zaten var. Giriş sekmesini kullan.";
+  if (value.includes("password should be at least") || value.includes("password is too short")) return "Şifren en az 8 karakter olmalı.";
+  if (value.includes("email rate limit") || value.includes("too many requests")) return "Çok fazla deneme yapıldı. Biraz bekleyip yeniden dene.";
+  return raw;
+}
+
 export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDailyGoal, ready }: Props) {
   const client = getSupabaseBrowserClient();
   const [user, setUser] = useState<User | null>(null);
@@ -78,10 +88,11 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cloudReadyFor, setCloudReadyFor] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const [status, setStatus] = useState("Cihazında saklanıyor.");
+  const [status, setStatus] = useState("Kayıtların bu cihazda güvenle saklanıyor.");
   const [statusKind, setStatusKind] = useState<"neutral" | "success" | "error">("neutral");
 
   useEffect(() => {
@@ -131,7 +142,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
 
       if (!active) return;
       if (error) {
-        setStatus("Supabase tablosuna erişilemedi. Kurulum SQL dosyasını kontrol et; cihaz kayıtların güvende.");
+        setStatus("Bulut hesabına erişilemedi. Cihaz kayıtların güvende; bağlantıyı tekrar deneyebilirsin.");
         setStatusKind("error");
         return;
       }
@@ -144,7 +155,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
       }
 
       setCloudReadyFor(userId);
-      setStatus(data ? "Bulut verileri yüklendi; eşitleme hazır." : "Bulut hesabın hazır; ilk kayıtların eşitlenecek.");
+      setStatus(data ? "Bulut verileri yüklendi; eşitleme hazır." : "Hesabın hazır. İlk kayıtların buluta eşitlenecek.");
       setStatusKind("success");
     }
 
@@ -191,15 +202,16 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     event.preventDefault();
     if (!client) return;
     setBusy(true);
-    setStatus(mode === "signup" ? "Hesap oluşturuluyor…" : "Giriş yapılıyor…");
+    setStatus(mode === "signup" ? "Hesabın oluşturuluyor…" : "Giriş yapılıyor…");
     setStatusKind("neutral");
     try {
       const result = mode === "signup"
         ? await client.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } })
         : await client.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) throw result.error;
+
       if (mode === "signup" && !result.data.session) {
-        setStatus("Hesap oluşturuldu. E-posta doğrulaması açıksa gelen kutunu kontrol et.");
+        setStatus("Hesabın oluşturuldu. E-posta doğrulaması istenirse gelen kutunu kontrol et.");
         setStatusKind("success");
       } else {
         setUser(result.data.user ?? null);
@@ -207,8 +219,9 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
         setStatusKind("success");
       }
       setPassword("");
+      setShowPassword(false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Giriş işlemi tamamlanamadı.");
+      setStatus(authErrorMessage(error));
       setStatusKind("error");
     } finally {
       setBusy(false);
@@ -229,31 +242,103 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     }
   }
 
+  function changeMode(next: "signin" | "signup") {
+    setMode(next);
+    setPassword("");
+    setShowPassword(false);
+    setStatus(next === "signup" ? "Yeni hesabını birkaç adımda oluştur." : "Hesabına giriş yaparak kayıtlarını eşitle.");
+    setStatusKind("neutral");
+  }
+
   return (
-    <section className="sync-panel" aria-label="Bulut eşitleme">
+    <section className="sync-panel" aria-label="Hesap ve bulut yedekleme">
       <div className="sync-copy">
-        <div className="sync-title-row">
-          <span className="sync-symbol">↥</span>
-          <div><b>Bulut yedekleme</b><small>{client ? "Supabase hesabınla cihazlar arasında eşitle." : "Şu anda kayıtların yalnızca bu cihazda saklanıyor."}</small></div>
+        <div className="sync-intro">
+          <span className="sync-logo-mark" aria-hidden="true">N</span>
+          <div className="sync-intro-text">
+            <span className="sync-kicker">NET TAKİBİ · HESAP</span>
+            <h2>İlerlemen güvende.</h2>
+            <p>Hesabınla giriş yap, paragraf çalışmalarını cihazların arasında eşitle. Hesap açmadan da bu cihazda kayıt tutabilirsin.</p>
+          </div>
         </div>
-        <div className={"sync-status " + statusKind} role="status">{status}</div>
+        <div className={"sync-status " + statusKind} role="status" aria-live="polite">
+          <span className="sync-status-dot" aria-hidden="true" />
+          <span>{status}</span>
+        </div>
       </div>
+
       {!client ? (
-        <div className="sync-config-note">Bağlantı için Vercel ortam değişkenleri gerekir: NEXT_PUBLIC_SUPABASE_URL ve NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.</div>
+        <div className="sync-config-note">
+          <b>Bulut bağlantısı henüz yapılandırılmadı.</b>
+          <span>Kayıtların bu cihazda çalışmaya devam eder.</span>
+        </div>
       ) : !authReady ? (
-        <div className="sync-config-note">Supabase bağlantısı hazırlanıyor…</div>
+        <div className="sync-config-note">
+          <span className="sync-spinner" aria-hidden="true" />
+          <span>Hesap bağlantısı kontrol ediliyor…</span>
+        </div>
       ) : user ? (
         <div className="sync-account">
-          <div className="sync-user"><span className="sync-online-dot" /> <span>{user.email || "Hesap bağlı"}</span></div>
-          <button type="button" className="sync-button secondary" onClick={signOut} disabled={busy}>Çıkış yap</button>
+          <div className="sync-account-card">
+            <span className="sync-account-avatar" aria-hidden="true">{(user.email || "N").slice(0, 1).toLocaleUpperCase("tr-TR")}</span>
+            <div className="sync-account-copy">
+              <span className="sync-kicker">BAĞLI HESAP</span>
+              <b>{user.email || "Net Takibi hesabı"}</b>
+              <small>Bu cihazdaki kayıtların hesabınla eşitlenir.</small>
+            </div>
+            <span className="sync-online-dot" aria-label="Hesap bağlı" />
+          </div>
+          <button type="button" className="sync-button secondary" onClick={signOut} disabled={busy}>
+            {busy ? "Çıkış yapılıyor…" : "Çıkış yap"}
+          </button>
         </div>
       ) : (
         <form className="sync-form" onSubmit={submitAuth}>
-          <input type="email" autoComplete="email" placeholder="E-posta adresin" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} placeholder="Şifre (en az 8 karakter)" value={password} onChange={(event) => setPassword(event.target.value)} required />
+          <div className="sync-tabs" role="tablist" aria-label="Hesap işlemi">
+            <button type="button" role="tab" aria-selected={mode === "signin"} className={mode === "signin" ? "active" : ""} onClick={() => changeMode("signin")} disabled={busy}>Giriş yap</button>
+            <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "active" : ""} onClick={() => changeMode("signup")} disabled={busy}>Hesap oluştur</button>
+          </div>
+
+          <div className="sync-field">
+            <label htmlFor="sync-email">E-posta adresi</label>
+            <input
+              id="sync-email"
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              placeholder="ornek@mail.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </div>
+
+          <div className="sync-field">
+            <label htmlFor="sync-password">Şifre</label>
+            <div className="sync-password-wrap">
+              <input
+                id="sync-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                minLength={mode === "signup" ? 8 : undefined}
+                placeholder={mode === "signup" ? "En az 8 karakter" : "Şifreni gir"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <button type="button" className="sync-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"} aria-pressed={showPassword}>
+                {showPassword ? "Gizle" : "Göster"}
+              </button>
+            </div>
+            {mode === "signup" && <small className="sync-field-hint">Güvenliğin için en az 8 karakter kullan.</small>}
+          </div>
+
           <div className="sync-actions">
-            <button type="submit" className="sync-button" disabled={busy}>{busy ? "İşleniyor…" : mode === "signup" ? "Hesap oluştur" : "Giriş yap"}</button>
-            <button type="button" className="sync-mode-button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")} disabled={busy}>{mode === "signin" ? "Hesap aç" : "Girişe dön"}</button>
+            <button type="submit" className="sync-button" disabled={busy || !email.trim() || !password}>
+              {busy ? "İşleniyor…" : mode === "signup" ? "Ücretsiz hesap oluştur" : "Giriş yap"}
+              {!busy && <span aria-hidden="true">→</span>}
+            </button>
+            <p className="sync-privacy-note">🔒 Şifren Supabase üzerinden güvenli şekilde doğrulanır. Kayıtların yalnızca kendi hesabınla ilişkilendirilir.</p>
           </div>
         </form>
       )}
