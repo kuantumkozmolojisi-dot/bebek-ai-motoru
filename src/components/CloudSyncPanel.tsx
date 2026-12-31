@@ -121,7 +121,7 @@ function authRedirectUrl() {
   // Confirmation and recovery links must open a reachable site on the user's device,
   // not localhost on the developer's computer.
   return isLocalDevelopment
-    ? "https://bebek-ai-motoru.vercel.app"
+    ? "https://net-takibi-git-main-kuantumkozmolojisi-1130.vercel.app"
     : window.location.origin;
 }
 
