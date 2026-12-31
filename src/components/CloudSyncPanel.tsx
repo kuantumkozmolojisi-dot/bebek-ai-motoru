@@ -26,6 +26,8 @@ type Props = {
   ready: boolean;
 };
 
+type AuthMode = "signin" | "signup" | "forgot" | "reset";
+
 function cleanCloudEntries(raw: unknown): Entry[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((value): Entry[] => {
@@ -71,14 +73,43 @@ function mergeEntries(local: Entry[], remote: Entry[]) {
   return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 
+function getAuthErrorCode(error: unknown) {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
+}
+
 function authErrorMessage(error: unknown) {
   const raw = error instanceof Error ? error.message : "İşlem tamamlanamadı. Tekrar dene.";
   const value = raw.toLocaleLowerCase("en-US");
-  if (value.includes("invalid login credentials")) return "E-posta adresi veya şifre hatalı. Bilgilerini kontrol et.";
-  if (value.includes("already registered") || value.includes("user already exists")) return "Bu e-posta adresiyle bir hesap zaten var. Giriş sekmesini kullan.";
-  if (value.includes("password should be at least") || value.includes("password is too short")) return "Şifren en az 8 karakter olmalı.";
-  if (value.includes("email rate limit") || value.includes("too many requests")) return "Çok fazla deneme yapıldı. Biraz bekleyip yeniden dene.";
+  const code = getAuthErrorCode(error);
+
+  if (code === "email_not_confirmed" || value.includes("email not confirmed")) {
+    return "E-posta adresin henüz doğrulanmamış. Gelen kutundaki bağlantıyı aç veya doğrulama e-postasını yeniden gönder.";
+  }
+  if (code === "over_email_send_rate_limit" || value.includes("after 9 seconds") || value.includes("email rate limit")) {
+    return "Güvenlik nedeniyle e-posta gönderimi kısa süreli sınırlandı. 10 saniye bekleyip yeniden dene.";
+  }
+  if (code === "invalid_credentials" || value.includes("invalid login credentials")) {
+    return "E-posta adresi veya şifre hatalı. Bilgilerini kontrol et.";
+  }
+  if (value.includes("already registered") || value.includes("user already exists")) {
+    return "Bu bilgilerle hesap oluşturulamadı. Giriş yapmayı veya e-posta doğrulamasını kontrol etmeyi dene.";
+  }
+  if (value.includes("password should be at least") || value.includes("password is too short")) {
+    return "Şifren en az 8 karakter olmalı.";
+  }
+  if (value.includes("invalid email")) return "Geçerli bir e-posta adresi gir.";
+  if (value.includes("fetch") || value.includes("network") || value.includes("failed to fetch")) {
+    return "Sunucuya bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.";
+  }
   return raw;
+}
+
+function authRedirectUrl() {
+  return typeof window === "undefined" ? undefined : window.location.origin;
 }
 
 export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDailyGoal, ready }: Props) {
@@ -87,8 +118,10 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
   const [authReady, setAuthReady] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [passwordAgain, setPasswordAgain] = useState("");
+  const [mode, setMode] = useState<AuthMode>("signin");
   const [showPassword, setShowPassword] = useState(false);
+  const [confirmationPending, setConfirmationPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cloudReadyFor, setCloudReadyFor] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -101,6 +134,35 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
       return;
     }
     let active = true;
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      setUser(session?.user ?? null);
+      setAuthReady(true);
+
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("reset");
+        setPassword("");
+        setPasswordAgain("");
+        setCloudReadyFor(null);
+        setStatus("Yeni şifreni belirleyebilirsin.");
+        setStatusKind("success");
+      } else if (event === "SIGNED_IN") {
+        setMode("signin");
+        setConfirmationPending(false);
+        setCloudReadyFor(null);
+        setStatus("Giriş başarılı. Kayıtların eşitleniyor.");
+        setStatusKind("success");
+      } else if (event === "SIGNED_OUT") {
+        setCloudReadyFor(null);
+        setConfirmationPending(false);
+        setStatus("Çıkış yapıldı. Kayıtların bu cihazda kalır.");
+        setStatusKind("neutral");
+      }
+      // TOKEN_REFRESHED events deliberately do not reset cloudReadyFor:
+      // refreshing a session should not cause the whole cloud dataset to reload.
+    });
+
     client.auth.getSession().then(({ data, error }) => {
       if (!active) return;
       if (error) {
@@ -110,14 +172,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
       setUser(data.session?.user ?? null);
       setAuthReady(true);
     });
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      setCloudReadyFor(null);
-      if (!session) {
-        setStatus("Çıkış yapıldı. Kayıtların bu cihazda kalır.");
-        setStatusKind("neutral");
-      }
-    });
+
     return () => {
       active = false;
       subscription.unsubscribe();
@@ -127,7 +182,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
   const userId = user?.id ?? null;
 
   useEffect(() => {
-    if (!client || !ready || !userId) return;
+    if (!client || !ready || !userId || mode === "reset") return;
     let active = true;
     setCloudReadyFor(null);
     setStatus("Bulut kayıtların kontrol ediliyor…");
@@ -161,10 +216,10 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
 
     void loadCloud();
     return () => { active = false; };
-  }, [client, ready, userId, setEntries, setDailyGoal]);
+  }, [client, ready, userId, setEntries, setDailyGoal, mode]);
 
   useEffect(() => {
-    if (!client || !userId || cloudReadyFor !== userId || !ready) return;
+    if (!client || !userId || cloudReadyFor !== userId || !ready || mode === "reset") return;
     const timer = window.setTimeout(async () => {
       setStatus("Buluta kaydediliyor…");
       setStatusKind("neutral");
@@ -186,7 +241,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
       }
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [client, userId, cloudReadyFor, ready, entries, dailyGoal, retry]);
+  }, [client, userId, cloudReadyFor, ready, entries, dailyGoal, retry, mode]);
 
   useEffect(() => {
     const retrySync = () => setRetry((value) => value + 1);
@@ -201,25 +256,118 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client) return;
-    setBusy(true);
-    setStatus(mode === "signup" ? "Hesabın oluşturuluyor…" : "Giriş yapılıyor…");
-    setStatusKind("neutral");
-    try {
-      const result = mode === "signup"
-        ? await client.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } })
-        : await client.auth.signInWithPassword({ email: email.trim(), password });
-      if (result.error) throw result.error;
 
-      if (mode === "signup" && !result.data.session) {
-        setStatus("Hesabın oluşturuldu. E-posta doğrulaması istenirse gelen kutunu kontrol et.");
-        setStatusKind("success");
-      } else {
-        setUser(result.data.user ?? null);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      setStatus("E-posta adresini gir.");
+      setStatusKind("error");
+      return;
+    }
+    if (mode === "signup" || mode === "reset") {
+      if (password.length < 8) {
+        setStatus("Şifren en az 8 karakter olmalı.");
+        setStatusKind("error");
+        return;
+      }
+      if (password !== passwordAgain) {
+        setStatus("Şifre alanları birbiriyle eşleşmiyor.");
+        setStatusKind("error");
+        return;
+      }
+    }
+
+    setBusy(true);
+    setStatus(
+      mode === "signup" ? "Hesabın oluşturuluyor…" :
+      mode === "forgot" ? "Şifre yenileme bağlantısı gönderiliyor…" :
+      mode === "reset" ? "Yeni şifren kaydediliyor…" : "Giriş yapılıyor…"
+    );
+    setStatusKind("neutral");
+
+    try {
+      if (mode === "signup") {
+        const { data, error } = await client.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: { emailRedirectTo: authRedirectUrl() }
+        });
+        if (error) throw error;
+
+        setPassword("");
+        setPasswordAgain("");
+        setShowPassword(false);
+        if (!data.session) {
+          setConfirmationPending(true);
+          setMode("signin");
+          setStatus("Hesabın oluşturuldu. Giriş yapmadan önce e-posta adresini doğrulaman gerekiyor. Gelen kutunu kontrol et veya doğrulama e-postasını yeniden gönder.");
+          setStatusKind("success");
+        } else {
+          setUser(data.user ?? null);
+          setConfirmationPending(false);
+          setStatus("Hesabın hazır. Kayıtların eşitleniyor.");
+          setStatusKind("success");
+        }
+      } else if (mode === "signin") {
+        const { data, error } = await client.auth.signInWithPassword({
+          email: normalizedEmail,
+          password
+        });
+        if (error) throw error;
+        setUser(data.user ?? null);
+        setPassword("");
+        setPasswordAgain("");
+        setConfirmationPending(false);
         setStatus("Giriş başarılı. Kayıtların eşitleniyor.");
         setStatusKind("success");
+      } else if (mode === "forgot") {
+        const { error } = await client.auth.resetPasswordForEmail(normalizedEmail, {
+          redirectTo: authRedirectUrl()
+        });
+        if (error) throw error;
+        setStatus("Bu e-posta adresiyle bir hesap varsa şifre yenileme bağlantısı gönderildi. Gelen kutunu ve gereksiz posta klasörünü kontrol et.");
+        setStatusKind("success");
+      } else {
+        const { data, error } = await client.auth.updateUser({ password });
+        if (error) throw error;
+        setUser(data.user ?? user);
+        setPassword("");
+        setPasswordAgain("");
+        setShowPassword(false);
+        setMode("signin");
+        setStatus("Şifren başarıyla güncellendi. Hesabın açık; kayıtların eşitlenmeye devam edecek.");
+        setStatusKind("success");
       }
-      setPassword("");
-      setShowPassword(false);
+    } catch (error) {
+      const code = getAuthErrorCode(error);
+      if (code === "email_not_confirmed") setConfirmationPending(true);
+      setStatus(authErrorMessage(error));
+      setStatusKind("error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    if (!client) return;
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      setStatus("Önce e-posta adresini gir.");
+      setStatusKind("error");
+      return;
+    }
+    setBusy(true);
+    setStatus("Doğrulama e-postası gönderiliyor…");
+    setStatusKind("neutral");
+    try {
+      const { error } = await client.auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+        options: { emailRedirectTo: authRedirectUrl() }
+      });
+      if (error) throw error;
+      setConfirmationPending(true);
+      setStatus("Doğrulama bağlantısı istendi. Gelen kutunu ve gereksiz posta klasörünü kontrol et.");
+      setStatusKind("success");
     } catch (error) {
       setStatus(authErrorMessage(error));
       setStatusKind("error");
@@ -234,21 +382,32 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
     const { error } = await client.auth.signOut();
     setBusy(false);
     if (error) {
-      setStatus("Çıkış yapılamadı. Tekrar dene.");
+      setStatus(authErrorMessage(error));
       setStatusKind("error");
     } else {
       setUser(null);
       setCloudReadyFor(null);
+      setStatus("Çıkış yapıldı. Kayıtların bu cihazda kalır.");
+      setStatusKind("neutral");
     }
   }
 
-  function changeMode(next: "signin" | "signup") {
+  function changeMode(next: AuthMode) {
     setMode(next);
     setPassword("");
+    setPasswordAgain("");
     setShowPassword(false);
-    setStatus(next === "signup" ? "Yeni hesabını birkaç adımda oluştur." : "Hesabına giriş yaparak kayıtlarını eşitle.");
+    if (next !== "signin") setConfirmationPending(false);
+    setStatus(
+      next === "signup" ? "Yeni hesabını birkaç adımda oluştur." :
+      next === "forgot" ? "E-posta adresine güvenli bir şifre yenileme bağlantısı gönderelim." :
+      next === "reset" ? "Yeni şifreni belirle." :
+      "Hesabına giriş yaparak kayıtlarını eşitle."
+    );
     setStatusKind("neutral");
   }
+
+  const isPasswordForm = mode === "signup" || mode === "reset";
 
   return (
     <section className="sync-panel" aria-label="Hesap ve bulut yedekleme">
@@ -257,7 +416,7 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
           <span className="sync-logo-mark" aria-hidden="true">N</span>
           <div className="sync-intro-text">
             <span className="sync-kicker">NET TAKİBİ · HESAP</span>
-            <h2>İlerlemen güvende.</h2>
+            <h2>{mode === "reset" ? "Yeni şifreni belirle." : "İlerlemen güvende."}</h2>
             <p>Hesabınla giriş yap, paragraf çalışmalarını cihazların arasında eşitle. Hesap açmadan da bu cihazda kayıt tutabilirsin.</p>
           </div>
         </div>
@@ -277,6 +436,27 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
           <span className="sync-spinner" aria-hidden="true" />
           <span>Hesap bağlantısı kontrol ediliyor…</span>
         </div>
+      ) : mode === "reset" ? (
+        <form className="sync-form" onSubmit={submitAuth}>
+          <div className="sync-form-heading">
+            <b>Şifre yenileme</b>
+            <span>Yeni şifren en az 8 karakterden oluşmalı.</span>
+          </div>
+          <div className="sync-field">
+            <label htmlFor="sync-new-password">Yeni şifre</label>
+            <div className="sync-password-wrap">
+              <input id="sync-new-password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="En az 8 karakter" required />
+              <button type="button" className="sync-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"}>{showPassword ? "Gizle" : "Göster"}</button>
+            </div>
+          </div>
+          <div className="sync-field">
+            <label htmlFor="sync-new-password-again">Yeni şifre (tekrar)</label>
+            <input id="sync-new-password-again" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} value={passwordAgain} onChange={(event) => setPasswordAgain(event.target.value)} placeholder="Yeni şifreni tekrar gir" required />
+          </div>
+          <div className="sync-actions">
+            <button type="submit" className="sync-button" disabled={busy || !password || !passwordAgain}>{busy ? "Kaydediliyor…" : "Yeni şifreyi kaydet"}<span aria-hidden="true">→</span></button>
+          </div>
+        </form>
       ) : user ? (
         <div className="sync-account">
           <div className="sync-account-card">
@@ -284,60 +464,76 @@ export default function CloudSyncPanel({ entries, setEntries, dailyGoal, setDail
             <div className="sync-account-copy">
               <span className="sync-kicker">BAĞLI HESAP</span>
               <b>{user.email || "Net Takibi hesabı"}</b>
-              <small>Bu cihazdaki kayıtların hesabınla eşitlenir.</small>
+              <small>{cloudReadyFor === user.id ? "Bulut eşitlemesi etkin." : "Oturum açık; bulut bağlantısı kontrol ediliyor."}</small>
             </div>
             <span className="sync-online-dot" aria-label="Hesap bağlı" />
           </div>
-          <button type="button" className="sync-button secondary" onClick={signOut} disabled={busy}>
-            {busy ? "Çıkış yapılıyor…" : "Çıkış yap"}
-          </button>
+          <button type="button" className="sync-button secondary" onClick={signOut} disabled={busy}>{busy ? "Çıkış yapılıyor…" : "Çıkış yap"}</button>
         </div>
       ) : (
         <form className="sync-form" onSubmit={submitAuth}>
-          <div className="sync-tabs" role="tablist" aria-label="Hesap işlemi">
-            <button type="button" role="tab" aria-selected={mode === "signin"} className={mode === "signin" ? "active" : ""} onClick={() => changeMode("signin")} disabled={busy}>Giriş yap</button>
-            <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "active" : ""} onClick={() => changeMode("signup")} disabled={busy}>Hesap oluştur</button>
-          </div>
+          {mode === "signin" || mode === "signup" ? (
+            <div className="sync-tabs" role="tablist" aria-label="Hesap işlemi">
+              <button type="button" role="tab" aria-selected={mode === "signin"} className={mode === "signin" ? "active" : ""} onClick={() => changeMode("signin")} disabled={busy}>Giriş yap</button>
+              <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "active" : ""} onClick={() => changeMode("signup")} disabled={busy}>Hesap oluştur</button>
+            </div>
+          ) : (
+            <div className="sync-form-heading">
+              <b>Şifremi unuttum</b>
+              <span>E-posta adresini yaz; yenileme bağlantısını gönderelim.</span>
+            </div>
+          )}
 
           <div className="sync-field">
             <label htmlFor="sync-email">E-posta adresi</label>
-            <input
-              id="sync-email"
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              placeholder="ornek@mail.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
+            <input id="sync-email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="ornek@mail.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </div>
 
-          <div className="sync-field">
-            <label htmlFor="sync-password">Şifre</label>
-            <div className="sync-password-wrap">
-              <input
-                id="sync-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                minLength={mode === "signup" ? 8 : undefined}
-                placeholder={mode === "signup" ? "En az 8 karakter" : "Şifreni gir"}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-              <button type="button" className="sync-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"} aria-pressed={showPassword}>
-                {showPassword ? "Gizle" : "Göster"}
-              </button>
+          {mode !== "forgot" && (
+            <div className="sync-field">
+              <label htmlFor="sync-password">Şifre</label>
+              <div className="sync-password-wrap">
+                <input
+                  id="sync-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  minLength={mode === "signup" ? 8 : undefined}
+                  placeholder={mode === "signup" ? "En az 8 karakter" : "Şifreni gir"}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+                <button type="button" className="sync-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"} aria-pressed={showPassword}>{showPassword ? "Gizle" : "Göster"}</button>
+              </div>
             </div>
-            {mode === "signup" && <small className="sync-field-hint">Güvenliğin için en az 8 karakter kullan.</small>}
-          </div>
+          )}
+
+          {mode === "signup" && (
+            <div className="sync-field">
+              <label htmlFor="sync-password-again">Şifre (tekrar)</label>
+              <input id="sync-password-again" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} placeholder="Şifreni tekrar gir" value={passwordAgain} onChange={(event) => setPasswordAgain(event.target.value)} required />
+            </div>
+          )}
+
+          {mode === "signin" && (
+            <div className="sync-form-links">
+              <button type="button" onClick={() => changeMode("forgot")} disabled={busy}>Şifremi unuttum</button>
+            </div>
+          )}
+
+          {mode === "signin" && confirmationPending && (
+            <div className="sync-confirmation-box">
+              <span>E-posta doğrulaması bekleniyor.</span>
+              <button type="button" onClick={resendConfirmation} disabled={busy || !email.trim()}>{busy ? "Gönderiliyor…" : "Doğrulama e-postasını tekrar gönder"}</button>
+            </div>
+          )}
 
           <div className="sync-actions">
-            <button type="submit" className="sync-button" disabled={busy || !email.trim() || !password}>
-              {busy ? "İşleniyor…" : mode === "signup" ? "Ücretsiz hesap oluştur" : "Giriş yap"}
+            <button type="submit" className="sync-button" disabled={busy || !email.trim() || (mode !== "forgot" && !password) || (mode === "signup" && !passwordAgain)}>
+              {busy ? "İşleniyor…" : mode === "signup" ? "Ücretsiz hesap oluştur" : mode === "forgot" ? "Yenileme bağlantısı gönder" : "Giriş yap"}
               {!busy && <span aria-hidden="true">→</span>}
             </button>
+            {mode === "forgot" && <button type="button" className="sync-mode-back" onClick={() => changeMode("signin")} disabled={busy}>← Giriş ekranına dön</button>}
             <p className="sync-privacy-note">🔒 Şifren Supabase üzerinden güvenli şekilde doğrulanır. Kayıtların yalnızca kendi hesabınla ilişkilendirilir.</p>
           </div>
         </form>
