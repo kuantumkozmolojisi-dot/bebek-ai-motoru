@@ -335,19 +335,19 @@ export default function Home() {
       ])
     ];
     const csv = "\uFEFF" + rows.map((row) => row.map((cell) => '"' + cell.replace(/"/g, '""') + '"').join(";")).join("\n");
-    downloadFile("paragraf-kayitlarim.csv", csv, "text/csv;charset=utf-8");
+    downloadFile("net-takibi-kayitlarim.csv", csv, "text/csv;charset=utf-8");
     setMessage("CSV dosyan hazırlandı.");
   }
 
   function exportJson() {
     const payload = {
-      app: "Paragraf Takip",
+      app: "Net Takibi",
       version: 2,
       exportedAt: new Date().toISOString(),
       dailyGoal,
       entries
     };
-    downloadFile("paragraf-takip-yedek.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+    downloadFile("net-takibi-yedek.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
     setMessage("Tam yedek dosyan indirildi.");
   }
 
@@ -382,8 +382,8 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#" aria-label="Paragraf Takip ana sayfa">
-          <span className="brand-mark">p.</span>
-          <span>paragraf<span className="brand-light">takip</span></span>
+          <span className="brand-mark">n.</span>
+          <span>Net <span className="brand-light">Takibi</span></span>
         </a>
         <div className="top-note"><span className="status-dot" /> Kişisel çalışma alanın</div>
       </header>
@@ -617,7 +617,7 @@ export default function Home() {
       </section>
 
       <footer className="footer">
-        <div className="brand footer-brand"><span className="brand-mark">p.</span><span>paragraf<span className="brand-light">takip</span></span></div>
+        <div className="brand footer-brand"><span className="brand-mark">n.</span><span>Net <span className="brand-light">Takibi</span></span></div>
         <p>Kayıtların bu cihazın tarayıcısında saklanır. Düzenli olarak JSON yedeği indir.</p>
         <span>Netini gör. Gelişimini takip et.</span>
       </footer>
