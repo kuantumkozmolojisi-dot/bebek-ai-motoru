@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Paragraf Takip",
+    name: "Net Takibi",
     short_name: "Net Takip",
     description: "Paragraf çalışma süreni, doğru ve yanlışlarını, netlerini ve gelişimini takip et.",
     start_url: "/",
