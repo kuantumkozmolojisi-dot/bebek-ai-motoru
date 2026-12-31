@@ -1,4 +1,4 @@
-const CACHE_NAME = "paragraf-takip-shell-v1";
+const CACHE_NAME = "net-takibi-shell-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
